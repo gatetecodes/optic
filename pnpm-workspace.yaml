@@ -1,0 +1,24 @@
+packages:
+  - .
+
+allowBuilds:
+  '@prisma/engines': true
+  esbuild: true
+  prisma: true
+  unrs-resolver: true
+
+minimumReleaseAgeExclude:
+  - '@better-auth/core@1.6.18'
+  - '@better-auth/drizzle-adapter@1.6.18'
+  - '@better-auth/kysely-adapter@1.6.18'
+  - '@better-auth/memory-adapter@1.6.18'
+  - '@better-auth/mongo-adapter@1.6.18'
+  - '@better-auth/prisma-adapter@1.6.18'
+  - '@better-auth/telemetry@1.6.18'
+  - better-auth@1.6.18
+
+onlyBuiltDependencies:
+  - "@prisma/engines"
+  - esbuild
+  - prisma
+  - unrs-resolver

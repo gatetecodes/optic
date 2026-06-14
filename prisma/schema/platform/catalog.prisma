@@ -1,0 +1,133 @@
+model Product {
+  id                    String                    @id @default(uuid())
+  tenantId              String
+  sku                   String
+  barcode               String?
+  name                  String
+  description           String?
+  category              String
+  type                  ProductType
+  taxClass              String?
+  trackInventory        Boolean                   @default(true)
+  prescriptionPolicy    PrescriptionPolicy        @default(NOT_APPLICABLE)
+  isActive              Boolean                   @default(true)
+  metadata              Json?
+  opticalMetadata       Json?
+  createdAt             DateTime                  @default(now())
+  updatedAt             DateTime                  @updatedAt
+  tenant                Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  variants              ProductVariant[]
+  priceListEntries      PriceListItem[]
+  purchaseOrderLines    PurchaseOrderLine[]
+  inventoryItems        InventoryItem[]
+  inventoryMovements    InventoryMovement[]
+  salesOrderLines       SalesOrderLine[]
+  opticalConfigurations OpticalOrderConfiguration[]
+  stockTransfers        StockTransfer[]
+
+  @@unique([tenantId, sku])
+  @@index([tenantId, category])
+}
+
+model ProductVariant {
+  id         String   @id @default(uuid())
+  tenantId   String
+  productId  String
+  sku        String
+  color      String?
+  size       String?
+  material   String?
+  attributes Json?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, sku])
+  @@index([tenantId, productId])
+}
+
+model PriceList {
+  id           String          @id @default(uuid())
+  tenantId     String
+  name         String
+  currencyCode String
+  isDefault    Boolean         @default(false)
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  tenant       Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  items        PriceListItem[]
+
+  @@index([tenantId])
+}
+
+model PriceListItem {
+  id         String   @id @default(uuid())
+  tenantId   String
+  branchId   String?
+  priceListId String
+  productId  String
+  unitPrice  Decimal  @db.Decimal(18, 2)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch     Branch?  @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  priceList  PriceList @relation(fields: [priceListId], references: [id], onDelete: Cascade)
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([priceListId, productId, branchId])
+  @@index([tenantId, branchId])
+}
+
+model Supplier {
+  id             String          @id @default(uuid())
+  tenantId       String
+  code           String
+  name           String
+  email          String?
+  phone          String?
+  address        String?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  tenant         Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  purchaseOrders PurchaseOrder[]
+
+  @@unique([tenantId, code])
+}
+
+model PurchaseOrder {
+  id           String              @id @default(uuid())
+  tenantId     String
+  branchId     String?
+  supplierId   String
+  reference    String
+  status       PurchaseOrderStatus @default(DRAFT)
+  currencyCode String
+  orderedAt    DateTime?
+  receivedAt   DateTime?
+  notes        String?
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+  tenant       Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch       Branch?             @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  supplier     Supplier            @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  lines        PurchaseOrderLine[]
+
+  @@unique([tenantId, reference])
+  @@index([tenantId, branchId])
+}
+
+model PurchaseOrderLine {
+  id               String   @id @default(uuid())
+  tenantId         String
+  purchaseOrderId  String
+  productId        String
+  quantityOrdered  Int
+  quantityReceived Int      @default(0)
+  unitCost         Decimal  @db.Decimal(18, 2)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  tenant           Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  purchaseOrder    PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  product          Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+}

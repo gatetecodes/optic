@@ -1,0 +1,110 @@
+model OpticalPrescription {
+    id              String           @id @default(uuid())
+    tenantId        String
+    customerId      String
+    sourceReference String?
+    version         Int
+    effectiveDate   DateTime
+    expiresAt       DateTime?
+    leftEye         Json
+    rightEye        Json
+    notes           String?
+    attachmentId    String?
+    createdAt       DateTime         @default(now())
+    updatedAt       DateTime         @updatedAt
+    tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+    customer        Customer         @relation(fields: [customerId], references: [id], onDelete: Cascade)
+    attachment      Document?        @relation(fields: [attachmentId], references: [id], onDelete: SetNull)
+    orderLines      SalesOrderLine[]
+
+    @@unique([tenantId, customerId, version])
+    @@index([tenantId, customerId, effectiveDate])
+}
+
+model OpticalMeasurement {
+    id              String   @id @default(uuid())
+    tenantId        String
+    branchId        String
+    customerId      String
+    measurementType String
+    values          Json
+    capturedAt      DateTime @default(now())
+    createdAt       DateTime @default(now())
+    updatedAt       DateTime @updatedAt
+    tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+    branch          Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+    customer        Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+}
+
+model OpticalOrderConfiguration {
+    id              String           @id @default(uuid())
+    tenantId        String
+    productId       String
+    frameDetails    Json?
+    lensDetails     Json?
+    fittingDetails  Json?
+    complianceFlags Json?
+    createdAt       DateTime         @default(now())
+    updatedAt       DateTime         @updatedAt
+    tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+    product         Product          @relation(fields: [productId], references: [id], onDelete: Cascade)
+    orderLines      SalesOrderLine[]
+}
+
+model LabWorkOrder {
+    id                String               @id @default(uuid())
+    tenantId          String
+    branchId          String
+    salesOrderId      String
+    externalVendorRef String?
+    status            LabFulfillmentStatus @default(AWAITING_STOCK)
+    dueAt             DateTime?
+    readyAt           DateTime?
+    metadata          Json?
+    createdAt         DateTime             @default(now())
+    updatedAt         DateTime             @updatedAt
+    tenant            Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+    branch            Branch               @relation(fields: [branchId], references: [id], onDelete: Cascade)
+    salesOrder        SalesOrder           @relation(fields: [salesOrderId], references: [id], onDelete: Cascade)
+
+    @@index([tenantId, branchId, status])
+}
+
+model ServiceEvent {
+    id           String           @id @default(uuid())
+    tenantId     String
+    branchId     String
+    customerId   String
+    salesOrderId String?
+    actorId      String?
+    eventType    ServiceEventType
+    outcome      String?
+    notes        String?
+    rootCause    String?
+    createdAt    DateTime         @default(now())
+    updatedAt    DateTime         @updatedAt
+    tenant       Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+    branch       Branch           @relation(fields: [branchId], references: [id], onDelete: Cascade)
+    customer     Customer         @relation(fields: [customerId], references: [id], onDelete: Cascade)
+    salesOrder   SalesOrder?      @relation(fields: [salesOrderId], references: [id], onDelete: SetNull)
+    actor        User?            @relation("ServiceActor", fields: [actorId], references: [id], onDelete: SetNull)
+}
+
+model Appointment {
+    id              String            @id @default(uuid())
+    tenantId        String
+    branchId        String
+    customerId      String
+    staffId         String?
+    appointmentType AppointmentType
+    status          AppointmentStatus @default(SCHEDULED)
+    startsAt        DateTime
+    endsAt          DateTime?
+    notes           String?
+    createdAt       DateTime          @default(now())
+    updatedAt       DateTime          @updatedAt
+    tenant          Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+    branch          Branch            @relation(fields: [branchId], references: [id], onDelete: Cascade)
+    customer        Customer          @relation(fields: [customerId], references: [id], onDelete: Cascade)
+    staff           User?             @relation("AppointmentStaff", fields: [staffId], references: [id], onDelete: SetNull)
+}

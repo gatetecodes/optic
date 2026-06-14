@@ -1,0 +1,31 @@
+model Customer {
+  id                   String                 @id @default(uuid())
+  tenantId             String
+  preferredBranchId    String?
+  externalRef          String?
+  code                 String?
+  firstName            String
+  lastName             String
+  email                String?
+  phone                String?
+  communicationConsent Boolean                @default(false)
+  marketingConsent     Boolean                @default(false)
+  familyGroupKey       String?
+  notes                String?
+  opticalProfile       Json?
+  createdAt            DateTime               @default(now())
+  updatedAt            DateTime               @updatedAt
+  deletedAt            DateTime?
+  tenant               Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  preferredBranch      Branch?                @relation(fields: [preferredBranchId], references: [id], onDelete: SetNull)
+  prescriptions        OpticalPrescription[]
+  measurements         OpticalMeasurement[]
+  orders               SalesOrder[]
+  notifications        Notification[]
+  documents            Document[]
+  serviceEvents        ServiceEvent[]
+  appointments         Appointment[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, preferredBranchId])
+}

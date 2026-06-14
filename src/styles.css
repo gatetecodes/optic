@@ -1,0 +1,261 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/*
+ * Design tokens ported from the OptiCare Rwanda UX prototype.
+ * Tailwind v4 reads color/radius utilities from this @theme block; the runtime
+ * HSL triplets live in :root so they can be themed later (e.g. dark mode).
+ */
+@theme inline {
+  --color-background: hsl(var(--background));
+  --color-foreground: hsl(var(--foreground));
+  --color-card: hsl(var(--card));
+  --color-card-foreground: hsl(var(--card-foreground));
+  --color-popover: hsl(var(--popover));
+  --color-popover-foreground: hsl(var(--popover-foreground));
+  --color-primary: hsl(var(--primary));
+  --color-primary-foreground: hsl(var(--primary-foreground));
+  --color-secondary: hsl(var(--secondary));
+  --color-secondary-foreground: hsl(var(--secondary-foreground));
+  --color-muted: hsl(var(--muted));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+  --color-accent: hsl(var(--accent));
+  --color-accent-foreground: hsl(var(--accent-foreground));
+  --color-destructive: hsl(var(--destructive));
+  --color-destructive-foreground: hsl(var(--destructive-foreground));
+  --color-border: hsl(var(--border));
+  --color-input: hsl(var(--input));
+  --color-ring: hsl(var(--ring));
+
+  --color-chart-1: hsl(var(--chart-1));
+  --color-chart-2: hsl(var(--chart-2));
+  --color-chart-3: hsl(var(--chart-3));
+  --color-chart-4: hsl(var(--chart-4));
+  --color-chart-5: hsl(var(--chart-5));
+
+  --color-sidebar: hsl(var(--sidebar-background));
+  --color-sidebar-foreground: hsl(var(--sidebar-foreground));
+  --color-sidebar-primary: hsl(var(--sidebar-primary));
+  --color-sidebar-primary-foreground: hsl(var(--sidebar-primary-foreground));
+  --color-sidebar-accent: hsl(var(--sidebar-accent));
+  --color-sidebar-accent-foreground: hsl(var(--sidebar-accent-foreground));
+  --color-sidebar-border: hsl(var(--sidebar-border));
+  --color-sidebar-ring: hsl(var(--sidebar-ring));
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+
+  /*
+   * Softer, ocean-tinted shadow scale. The prototype was authored for Tailwind 3,
+   * where shadow-sm/md/lg are lighter; Tailwind 4 renders those names heavier, so
+   * we redefine the scale to keep elevation subtle and modern across the app.
+   */
+  --shadow-xs: 0 1px 2px 0 hsl(210 45% 18% / 0.04);
+  --shadow-sm: 0 1px 2px 0 hsl(210 45% 18% / 0.05), 0 1px 3px 0 hsl(210 45% 18% / 0.04);
+  --shadow-md: 0 2px 6px -1px hsl(210 45% 18% / 0.06), 0 1px 3px -1px hsl(210 45% 18% / 0.05);
+  --shadow-lg: 0 8px 22px -6px hsl(210 45% 18% / 0.08), 0 2px 8px -3px hsl(210 45% 18% / 0.05);
+  --shadow-xl: 0 16px 40px -10px hsl(210 45% 18% / 0.10), 0 4px 12px -4px hsl(210 45% 18% / 0.05);
+
+  --font-sans: 'Manrope', sans-serif;
+}
+
+:root {
+  color-scheme: light;
+
+  /* Ocean Deep palette */
+  --ocean-900: #0c2340;
+  --ocean-700: #1a4a6e;
+  --ocean-500: #2d8a9e;
+  --ocean-300: #5cbdb9;
+  --ocean-100: #e8f4f8;
+
+  --background: 210 20% 97%;
+  --foreground: 210 60% 12%;
+  --card: 0 0% 100%;
+  --card-foreground: 210 60% 12%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 210 60% 12%;
+  --primary: 197 56% 40%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 197 30% 92%;
+  --secondary-foreground: 210 60% 18%;
+  --muted: 210 20% 94%;
+  --muted-foreground: 210 16% 42%;
+  --accent: 178 40% 54%;
+  --accent-foreground: 0 0% 100%;
+  --destructive: 0 84.2% 60.2%;
+  --destructive-foreground: 210 40% 98%;
+  --border: 210 20% 88%;
+  --input: 210 20% 88%;
+  --ring: 197 56% 40%;
+  --chart-1: 197 56% 40%;
+  --chart-2: 178 40% 54%;
+  --chart-3: 210 60% 18%;
+  --chart-4: 43 74% 66%;
+  --chart-5: 27 87% 67%;
+  --radius: 0.75rem;
+  --sidebar-background: 210 60% 15%;
+  --sidebar-foreground: 210 30% 85%;
+  --sidebar-primary: 197 56% 55%;
+  --sidebar-primary-foreground: 0 0% 100%;
+  --sidebar-accent: 210 50% 22%;
+  --sidebar-accent-foreground: 210 30% 90%;
+  --sidebar-border: 210 40% 20%;
+  --sidebar-ring: 197 56% 55%;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  min-height: 100%;
+}
+
+@layer base {
+  * {
+    border-color: hsl(var(--border));
+  }
+  body {
+    margin: 0;
+    background-color: hsl(var(--background));
+    color: hsl(var(--foreground));
+    font-family: 'Manrope', sans-serif;
+    /* Manrope reads thin at 400 on a light surface; nudge the inherited weight up
+       so unstyled body text and table cells feel crisp without going bold. */
+    font-weight: 450;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: 'Sora', sans-serif;
+    letter-spacing: -0.01em;
+  }
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+  /* Tailwind v4 resets interactive cursors to `default`; restore pointer feedback
+     on buttons and clickable controls across the app. */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  label[for],
+  summary,
+  select,
+  a[href] {
+    cursor: pointer;
+  }
+  button:disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+}
+
+/* Scrollbar styling (from prototype) */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #f1f5f9;
+}
+::-webkit-scrollbar-thumb {
+  background: #2d8a9e;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #1a4a6e;
+}
+
+/*
+ * Legacy Phase 0 scaffold utilities — retained so the original admin/overview
+ * routes (platform, optical, reports, setup, auth) keep rendering until they
+ * are migrated onto the new design system.
+ */
+.glass-panel {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(250, 251, 246, 0.78));
+  border: 1px solid rgba(15, 31, 24, 0.08);
+  box-shadow: 0 20px 70px rgba(16, 36, 24, 0.08);
+  backdrop-filter: blur(18px);
+}
+
+.hero-grid {
+  position: relative;
+}
+
+.hero-grid::after {
+  content: "";
+  position: absolute;
+  inset: auto -10% -45% 48%;
+  height: 340px;
+  border-radius: 999px;
+  background:
+    linear-gradient(135deg, rgba(29, 98, 76, 0.18), rgba(226, 212, 169, 0.38));
+  filter: blur(8px);
+  pointer-events: none;
+}
+
+.nav-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  border-radius: 1.2rem;
+  padding: 0.95rem 1rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: #102418;
+  transition:
+    transform 180ms ease,
+    background-color 180ms ease,
+    border-color 180ms ease;
+  border: 1px solid transparent;
+}
+
+.nav-link:hover {
+  transform: translateX(2px);
+  background: rgba(255, 255, 255, 0.72);
+  border-color: rgba(16, 36, 24, 0.08);
+}
+
+.nav-link-active {
+  background: rgba(18, 89, 69, 0.12);
+  border-color: rgba(18, 89, 69, 0.16);
+}
+
+.action-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  border-radius: 999px;
+  border: 1px solid rgba(16, 36, 24, 0.12);
+  padding: 0.85rem 1.2rem;
+  font-size: 0.9rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  transition:
+    transform 180ms ease,
+    box-shadow 180ms ease,
+    border-color 180ms ease;
+}
+
+.action-link:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 28px rgba(16, 36, 24, 0.1);
+}
+
+.action-link-primary {
+  border-color: #1d624c;
+  background: #1d624c;
+  color: white;
+}

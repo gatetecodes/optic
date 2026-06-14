@@ -1,0 +1,251 @@
+model StockTransfer {
+  id           String    @id @default(uuid())
+  tenantId     String
+  fromBranchId String
+  toBranchId   String
+  productId    String
+  reference    String
+  quantity     Int
+  status       String    @default("IN_TRANSIT")
+  notes        String?
+  createdById  String?
+  receivedById String?
+  sentAt       DateTime  @default(now())
+  receivedAt   DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  tenant       Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  fromBranch   Branch    @relation("TransferFrom", fields: [fromBranchId], references: [id], onDelete: Cascade)
+  toBranch     Branch    @relation("TransferTo", fields: [toBranchId], references: [id], onDelete: Cascade)
+  product      Product   @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, reference])
+  @@index([tenantId, status])
+}
+
+model InventoryItem {
+  id               String   @id @default(uuid())
+  tenantId         String
+  branchId         String
+  productId        String
+  locationCode     String
+  onHandQuantity   Int      @default(0)
+  reservedQuantity Int      @default(0)
+  reorderPoint     Int?
+  batchMetadata    Json?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  tenant           Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch           Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  product          Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, branchId, productId, locationCode])
+  @@index([tenantId, branchId])
+}
+
+model InventoryMovement {
+  id            String                @id @default(uuid())
+  tenantId      String
+  branchId      String
+  productId     String
+  movementType  InventoryMovementType
+  quantityDelta Int
+  reasonCode    String?
+  referenceType String?
+  referenceId   String?
+  metadata      Json?
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+  tenant        Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch        Branch                @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  product       Product               @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, branchId, productId])
+}
+
+model SalesOrder {
+  id             String         @id @default(uuid())
+  tenantId       String
+  branchId       String
+  customerId     String
+  orderNumber    String
+  status         OrderStatus    @default(DRAFT)
+  currencyCode   String
+  subtotalAmount Decimal        @db.Decimal(18, 2)
+  discountAmount Decimal        @db.Decimal(18, 2) @default(0)
+  taxAmount      Decimal        @db.Decimal(18, 2) @default(0)
+  depositAmount  Decimal        @db.Decimal(18, 2) @default(0)
+  balanceAmount  Decimal        @db.Decimal(18, 2) @default(0)
+  totalAmount    Decimal        @db.Decimal(18, 2)
+  quotedAt       DateTime?
+  confirmedAt    DateTime?
+  collectedAt    DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  tenant         Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch         Branch         @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  customer       Customer       @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  lines          SalesOrderLine[]
+  payments       Payment[]
+  refunds        Refund[]
+  notifications  Notification[]
+  documents      Document[]
+  labWorkOrders  LabWorkOrder[]
+  serviceEvents  ServiceEvent[]
+
+  @@unique([tenantId, orderNumber])
+  @@index([tenantId, branchId, status])
+}
+
+model SalesOrderLine {
+  id                   String                    @id @default(uuid())
+  tenantId             String
+  orderId              String
+  productId            String
+  descriptionSnapshot  String
+  quantity             Int
+  unitPrice            Decimal                   @db.Decimal(18, 2)
+  discountAmount       Decimal                   @db.Decimal(18, 2) @default(0)
+  taxAmount            Decimal                   @db.Decimal(18, 2) @default(0)
+  totalAmount          Decimal                   @db.Decimal(18, 2)
+  requiresPrescription Boolean                   @default(false)
+  prescriptionId       String?
+  opticalConfigId      String?
+  createdAt            DateTime                  @default(now())
+  updatedAt            DateTime                  @updatedAt
+  tenant               Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  order                SalesOrder                @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product              Product                   @relation(fields: [productId], references: [id], onDelete: Restrict)
+  prescription         OpticalPrescription?      @relation(fields: [prescriptionId], references: [id], onDelete: SetNull)
+  opticalConfiguration OpticalOrderConfiguration? @relation(fields: [opticalConfigId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, orderId])
+}
+
+model Payment {
+  id            String        @id @default(uuid())
+  tenantId      String
+  branchId      String
+  orderId       String
+  cashSessionId String?
+  method        PaymentMethod
+  status        PaymentStatus @default(PENDING)
+  amount        Decimal       @db.Decimal(18, 2)
+  currencyCode  String
+  reference     String?
+  capturedAt    DateTime?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  tenant        Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch        Branch        @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  order         SalesOrder    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  cashSession   CashSession?  @relation(fields: [cashSessionId], references: [id], onDelete: SetNull)
+  refunds       Refund[]
+
+  @@index([tenantId, branchId, status])
+}
+
+model Refund {
+  id         String     @id @default(uuid())
+  tenantId   String
+  branchId   String
+  orderId    String
+  paymentId  String?
+  amount     Decimal    @db.Decimal(18, 2)
+  reason     String
+  approvedBy String?
+  approvedAt DateTime?
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+  tenant     Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch     Branch     @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  order      SalesOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  payment    Payment?   @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, branchId])
+}
+
+model CashSession {
+  id             String    @id @default(uuid())
+  tenantId       String
+  branchId       String
+  openedBy       String
+  closedBy       String?
+  openingAmount  Decimal   @db.Decimal(18, 2)
+  closingAmount  Decimal?  @db.Decimal(18, 2)
+  varianceAmount Decimal?  @db.Decimal(18, 2)
+  openedAt       DateTime  @default(now())
+  closedAt       DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  tenant         Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch         Branch    @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  payments       Payment[]
+
+  @@index([tenantId, branchId, openedAt])
+}
+
+model Notification {
+  id            String               @id @default(uuid())
+  tenantId      String
+  branchId      String?
+  customerId    String?
+  orderId       String?
+  triggeredById String?
+  channel       NotificationChannel
+  templateKey   String
+  recipient     String
+  status        String
+  payload       Json?
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+  tenant        Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch        Branch?              @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  customer      Customer?            @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  order         SalesOrder?          @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  triggeredBy   User?                @relation("NotificationActor", fields: [triggeredById], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, channel, status])
+}
+
+model AuditEvent {
+  id             String         @id @default(uuid())
+  tenantId       String?
+  actorId        String?
+  eventType      AuditEventType
+  entityType     String
+  entityId       String
+  branchId       String?
+  correlationId  String?
+  beforeSnapshot Json?
+  afterSnapshot  Json?
+  metadata       Json?
+  createdAt      DateTime       @default(now())
+  tenant         Tenant?        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  actor          User?          @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, eventType, createdAt])
+}
+
+model Document {
+  id             String                 @id @default(uuid())
+  tenantId       String
+  branchId       String?
+  customerId     String?
+  orderId        String?
+  kind           DocumentKind
+  storageKey     String
+  fileName       String
+  mimeType       String
+  uploadedAt     DateTime               @default(now())
+  retentionUntil DateTime?
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
+  tenant         Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch         Branch?                @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  customer       Customer?              @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  order          SalesOrder?            @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  prescriptions  OpticalPrescription[]
+
+  @@index([tenantId, kind])
+}

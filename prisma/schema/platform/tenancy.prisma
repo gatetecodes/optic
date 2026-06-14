@@ -1,0 +1,112 @@
+model Tenant {
+  id                 String                    @id @default(uuid())
+  slug               String                    @unique
+  name               String
+  status             TenantStatus              @default(TRIAL)
+  verticals          String[]
+  defaultCurrency    String                    @default("USD")
+  timezone           String                    @default("UTC")
+  taxRegistrationNo  String?
+  deletedAt          DateTime?
+  createdAt          DateTime                  @default(now())
+  updatedAt          DateTime                  @updatedAt
+  branches           Branch[]
+  roles              Role[]
+  memberships        StaffMembership[]
+  invitations        StaffInvitation[]
+  customers          Customer[]
+  products           Product[]
+  productVariants    ProductVariant[]
+  priceLists         PriceList[]
+  priceListItems     PriceListItem[]
+  suppliers          Supplier[]
+  purchaseOrders     PurchaseOrder[]
+  purchaseOrderLines PurchaseOrderLine[]
+  inventoryItems     InventoryItem[]
+  inventoryMovements InventoryMovement[]
+  stockTransfers     StockTransfer[]
+  salesOrders        SalesOrder[]
+  salesOrderLines    SalesOrderLine[]
+  payments           Payment[]
+  refunds            Refund[]
+  cashSessions       CashSession[]
+  notifications      Notification[]
+  auditEvents        AuditEvent[]
+  documents          Document[]
+  featureFlags       FeatureFlag[]
+  verticalModules    VerticalModule[]
+  prescriptions      OpticalPrescription[]
+  measurements       OpticalMeasurement[]
+  opticalConfigs     OpticalOrderConfiguration[]
+  labWorkOrders      LabWorkOrder[]
+  serviceEvents      ServiceEvent[]
+  appointments       Appointment[]
+}
+
+model Branch {
+  id             String               @id @default(uuid())
+  tenantId       String
+  code           String
+  name           String
+  isActive       Boolean              @default(true)
+  phone          String?
+  email          String?
+  city           String?
+  country        String?
+  inventoryLabel String?
+  receiptFooter  String?
+  operatingHours Json?
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+  tenant         Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  memberships    StaffMembership[]
+  invitations    StaffInvitation[]
+  customers      Customer[]
+  priceListItems PriceListItem[]
+  purchaseOrders PurchaseOrder[]
+  inventoryItems InventoryItem[]
+  inventoryMoves InventoryMovement[]
+  transfersOut   StockTransfer[]     @relation("TransferFrom")
+  transfersIn    StockTransfer[]     @relation("TransferTo")
+  salesOrders    SalesOrder[]
+  payments       Payment[]
+  refunds        Refund[]
+  cashSessions   CashSession[]
+  notifications  Notification[]
+  documents      Document[]
+  measurements   OpticalMeasurement[]
+  labWorkOrders  LabWorkOrder[]
+  serviceEvents  ServiceEvent[]
+  appointments   Appointment[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+}
+
+model FeatureFlag {
+  id        String    @id @default(uuid())
+  tenantId  String
+  key       String
+  enabled   Boolean   @default(false)
+  scope     ScopeType @default(TENANT)
+  config    Json?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, key, scope])
+}
+
+model VerticalModule {
+  id        String   @id @default(uuid())
+  tenantId  String
+  key       String
+  label     String
+  enabled   Boolean  @default(true)
+  config    Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, key])
+}

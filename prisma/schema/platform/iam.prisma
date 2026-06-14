@@ -1,0 +1,122 @@
+model User {
+  id                  String                  @id @default(uuid())
+  email               String                  @unique
+  displayName         String
+  emailVerified       Boolean                 @default(false)
+  image               String?
+  phone               String?
+  status              UserStatus              @default(INVITED)
+  lastLoginAt         DateTime?
+  preferredTenantId   String?
+  preferredBranchId   String?
+  createdAt           DateTime                @default(now())
+  updatedAt           DateTime                @updatedAt
+  accounts            Account[]
+  sessions            Session[]
+  memberships         StaffMembership[]
+  platformAssignments PlatformRoleAssignment[]
+  sentInvitations     StaffInvitation[]       @relation("StaffInvitationInviter")
+  acceptedInvitations StaffInvitation[]       @relation("StaffInvitationAccepter")
+  auditEvents         AuditEvent[]            @relation("AuditActor")
+  notifications       Notification[]          @relation("NotificationActor")
+  serviceEvents       ServiceEvent[]          @relation("ServiceActor")
+  appointments        Appointment[]           @relation("AppointmentStaff")
+}
+
+model Role {
+  id                  String                  @id @default(uuid())
+  tenantId            String?
+  scopeType           ScopeType
+  key                 String
+  label               String
+  description         String?
+  createdAt           DateTime                @default(now())
+  updatedAt           DateTime                @updatedAt
+  tenant              Tenant?                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  permissions         RolePermission[]
+  memberships         StaffMembership[]
+  platformAssignments PlatformRoleAssignment[]
+  invitations         StaffInvitation[]
+
+  @@unique([tenantId, key])
+}
+
+model Permission {
+  id          String           @id @default(uuid())
+  key         String           @unique
+  label       String
+  description String?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  roles       RolePermission[]
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+model StaffMembership {
+  id             String           @id @default(uuid())
+  tenantId       String
+  branchId       String?
+  userId         String
+  roleId         String
+  status         MembershipStatus @default(ACTIVE)
+  isPrimary      Boolean          @default(false)
+  invitedAt      DateTime?
+  acceptedAt     DateTime?
+  suspendedAt    DateTime?
+  deactivatedAt  DateTime?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  tenant         Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch         Branch?          @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role           Role             @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, branchId, userId, roleId])
+  @@index([tenantId, userId])
+}
+
+model PlatformRoleAssignment {
+  id        String   @id @default(uuid())
+  userId    String
+  roleId    String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+  @@index([roleId])
+}
+
+model StaffInvitation {
+  id               String                @id @default(uuid())
+  tenantId         String
+  branchId         String?
+  roleId           String
+  email            String
+  invitedName      String?
+  tokenHash        String                @unique
+  status           StaffInvitationStatus @default(PENDING)
+  expiresAt        DateTime
+  invitedById      String
+  acceptedByUserId String?
+  acceptedAt       DateTime?
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
+  tenant           Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch           Branch?               @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  role             Role                  @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  invitedBy        User                  @relation("StaffInvitationInviter", fields: [invitedById], references: [id], onDelete: Restrict)
+  acceptedByUser   User?                 @relation("StaffInvitationAccepter", fields: [acceptedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, status])
+  @@index([email, status])
+}
