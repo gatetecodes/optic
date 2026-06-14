@@ -1,9 +1,16 @@
 import { createServerFn } from '@tanstack/react-start'
 import type { LabFulfillmentStatus } from '@prisma/client'
 
+import { labTrackerQuerySchema } from '#/features/lab-tracker/query-schema'
 import { prisma } from '#/infrastructure/db/client'
 import { resolveDataScope } from '#/platform/core/data-scope'
 import { serverFunctionContextMiddleware } from '#/platform/core/request-context'
+import {
+  includesSearchValue,
+  normalizeSearchTerm,
+  paginateArray,
+  type PaginatedListResult,
+} from '#/shared/lib/list-query'
 
 /** Lab fulfillment stages in workflow order — drives the tracker columns. */
 export const LAB_STAGES: { key: LabFulfillmentStatus; label: string }[] = [
@@ -30,6 +37,8 @@ export interface LabOrderItem {
   technician: string | null
 }
 
+export interface LabOrderListResult extends PaginatedListResult<LabOrderItem> {}
+
 function daysFromNow(date: Date | null): number | null {
   if (!date) return null
   const ms = date.getTime() - Date.now()
@@ -46,9 +55,17 @@ function priorityFor(daysLeft: number | null, status: LabFulfillmentStatus): Lab
 
 export const listLabOrders = createServerFn({ method: 'GET' })
   .middleware([serverFunctionContextMiddleware])
-  .handler(async ({ context }): Promise<LabOrderItem[]> => {
+  .validator((input: unknown) => labTrackerQuerySchema.parse(input))
+  .handler(async ({ context, data }): Promise<LabOrderListResult> => {
     const scope = await resolveDataScope(context)
-    if (!scope) return []
+    if (!scope) {
+      return {
+        rows: [],
+        total: 0,
+        page: data.page,
+        pageSize: data.pageSize,
+      }
+    }
 
     const orders = await prisma.labWorkOrder.findMany({
       where: {
@@ -70,7 +87,7 @@ export const listLabOrders = createServerFn({ method: 'GET' })
       },
     })
 
-    return orders.map((order) => {
+    const rows = orders.map((order) => {
       const metadata = (order.metadata ?? {}) as { frame?: string; lensType?: string; technician?: string }
       const daysLeft = daysFromNow(order.dueAt)
       const customer = order.salesOrder.customer
@@ -87,4 +104,35 @@ export const listLabOrders = createServerFn({ method: 'GET' })
         technician: metadata.technician ?? null,
       }
     })
+
+    const search = normalizeSearchTerm(data.search)
+    const filteredRows = rows.filter((row) => {
+      const matchesSearch = includesSearchValue(
+        [row.orderRef, row.patient, row.frame, row.lensType, row.technician],
+        search,
+      )
+      const matchesStatus = data.status === 'all' || row.status === data.status
+      const matchesPriority = data.priority === 'all' || row.priority === data.priority
+      const matchesDue =
+        data.due === 'all' ||
+        (data.due === 'overdue' ? (row.daysLeft ?? 1) < 0 : (row.daysLeft ?? 99) <= 2)
+
+      return matchesSearch && matchesStatus && matchesPriority && matchesDue
+    })
+
+    const sortedRows = [...filteredRows].sort((left, right) => {
+      const direction = data.sortDirection === 'desc' ? -1 : 1
+
+      switch (data.sortBy) {
+        case 'patient':
+          return left.patient.localeCompare(right.patient) * direction
+        case 'priority':
+          return left.priority.localeCompare(right.priority) * direction
+        case 'dueDate':
+        default:
+          return (new Date(left.dueDate ?? 0).getTime() - new Date(right.dueDate ?? 0).getTime()) * direction
+      }
+    })
+
+    return paginateArray(sortedRows, data.page, data.pageSize)
   })

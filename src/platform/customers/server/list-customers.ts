@@ -1,9 +1,16 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 
+import { customersQuerySchema } from '#/features/customers/query-schema'
 import { prisma } from '#/infrastructure/db/client'
 import { resolveDataScope } from '#/platform/core/data-scope'
 import { serverFunctionContextMiddleware } from '#/platform/core/request-context'
+import {
+  includesSearchValue,
+  normalizeSearchTerm,
+  paginateArray,
+  type PaginatedListResult,
+} from '#/shared/lib/list-query'
 
 export interface CustomerListItem {
   id: string
@@ -23,11 +30,21 @@ function initials(first: string, last: string) {
   return `${first.at(0) ?? ''}${last.at(0) ?? ''}`.toUpperCase() || '?'
 }
 
+export interface CustomerListResult extends PaginatedListResult<CustomerListItem> {}
+
 export const listCustomers = createServerFn({ method: 'GET' })
   .middleware([serverFunctionContextMiddleware])
-  .handler(async ({ context }): Promise<CustomerListItem[]> => {
+  .validator((input: unknown) => customersQuerySchema.parse(input))
+  .handler(async ({ context, data }): Promise<CustomerListResult> => {
     const scope = await resolveDataScope(context)
-    if (!scope) return []
+    if (!scope) {
+      return {
+        rows: [],
+        total: 0,
+        page: data.page,
+        pageSize: data.pageSize,
+      }
+    }
 
     const customers = await prisma.customer.findMany({
       where: { tenantId: scope.tenantId, deletedAt: null },
@@ -49,7 +66,7 @@ export const listCustomers = createServerFn({ method: 'GET' })
       },
     })
 
-    return customers.map((customer) => {
+    const rows = customers.map((customer) => {
       const profile = (customer.opticalProfile ?? {}) as { tier?: string; district?: string; dob?: string }
       return {
         id: customer.id,
@@ -65,6 +82,30 @@ export const listCustomers = createServerFn({ method: 'GET' })
         orderCount: customer._count.orders,
       }
     })
+
+    const search = normalizeSearchTerm(data.search)
+    const filteredRows = rows.filter((row) =>
+      includesSearchValue([row.name, row.email, row.phone, row.code], search),
+    )
+
+    const sortedRows = [...filteredRows].sort((left, right) => {
+      const direction = data.sortDirection === 'desc' ? -1 : 1
+
+      switch (data.sortBy) {
+        case 'lastVisit':
+          return (
+            (new Date(left.lastVisit ?? 0).getTime() - new Date(right.lastVisit ?? 0).getTime()) *
+            direction
+          )
+        case 'orderCount':
+          return (left.orderCount - right.orderCount) * direction
+        case 'name':
+        default:
+          return left.name.localeCompare(right.name) * direction
+      }
+    })
+
+    return paginateArray(sortedRows, data.page, data.pageSize)
   })
 
 export interface PrescriptionRow {

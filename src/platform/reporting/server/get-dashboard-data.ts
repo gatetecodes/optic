@@ -82,17 +82,34 @@ export function orderActivityText(status: OrderStatus, orderNumber: string): str
   }
 }
 
+export interface DashboardFilters {
+  branchId?: string | null
+  dateFrom?: string | null
+  dateTo?: string | null
+}
+
 export const getDashboardData = createServerFn({ method: 'GET' })
+  .validator((data: DashboardFilters) => data)
   .middleware([serverFunctionContextMiddleware])
-  .handler(async ({ context }): Promise<DashboardData> => {
+  .handler(async ({ context, data: filters = {} }): Promise<DashboardData> => {
     const scope = await resolveDataScope(context)
     if (!scope) return EMPTY
 
-    const branchFilter = scope.branchIds.length ? { branchId: { in: scope.branchIds } } : {}
+    // Allow filtering to a specific branch (must belong to tenant scope)
+    const branchIds =
+      filters.branchId && scope.branchIds.includes(filters.branchId)
+        ? [filters.branchId]
+        : scope.branchIds
+    const branchFilter = branchIds.length ? { branchId: { in: branchIds } } : {}
+
     const today = startOfDay(new Date())
     const yesterday = new Date(today.getTime() - DAY_MS)
-    const weekStart = new Date(today.getTime() - 6 * DAY_MS)
-    const tomorrow = new Date(today.getTime() + DAY_MS)
+
+    // Date range: default to last 7 days; override with filters if provided
+    const dateFrom = filters.dateFrom ? startOfDay(new Date(filters.dateFrom)) : new Date(today.getTime() - 6 * DAY_MS)
+    const dateTo = filters.dateTo ? new Date(new Date(filters.dateTo).getTime() + DAY_MS - 1) : new Date(today.getTime() + DAY_MS)
+    const weekStart = dateFrom
+    const tomorrow = dateTo
 
     const [
       payments,

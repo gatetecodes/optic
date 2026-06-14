@@ -25,6 +25,16 @@ export interface ClosedCashSession {
   closedAt: string
 }
 
+export function computeSessionVariance(
+  openingAmount: number,
+  cashCollected: number,
+  closingAmount: number,
+): { expectedAmount: number; varianceAmount: number } {
+  const expectedAmount = openingAmount + cashCollected
+  const varianceAmount = Math.round((closingAmount - expectedAmount) * 100) / 100
+  return { expectedAmount, varianceAmount }
+}
+
 async function loadActiveSession(tenantId: string, branchId: string): Promise<ActiveCashSession | null> {
   const session = await prisma.cashSession.findFirst({
     where: { tenantId, branchId, closedAt: null },
@@ -148,8 +158,7 @@ export const closeCashSession = createServerFn({ method: 'POST' })
 
       const opening = Number(session.openingAmount)
       const collected = session.payments.reduce((sum, payment) => sum + Number(payment.amount), 0)
-      const expected = opening + collected
-      const variance = Math.round((data.closingAmount - expected) * 100) / 100
+      const { expectedAmount: expected, varianceAmount: variance } = computeSessionVariance(opening, collected, data.closingAmount)
       const closedAt = new Date()
 
       await tx.cashSession.update({

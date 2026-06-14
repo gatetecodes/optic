@@ -11,7 +11,10 @@ describe('current user mapping', () => {
         status: 'ACTIVE',
         memberships: [
           {
-            role: { label: 'Tenant Admin' },
+            role: {
+              label: 'Tenant Admin',
+              permissions: [{ permission: { key: 'tenant.manage' } }],
+            },
             tenant: { name: 'Luma Optical' },
             branch: { name: 'Kigali City Branch' },
           },
@@ -26,6 +29,7 @@ describe('current user mapping', () => {
       tenantName: 'Luma Optical',
       branchName: 'Kigali City Branch',
       isPlatformAdmin: true,
+      permissions: [],
     })
   })
 
@@ -37,7 +41,13 @@ describe('current user mapping', () => {
         status: 'ACTIVE',
         memberships: [
           {
-            role: { label: 'Staff' },
+            role: {
+              label: 'Staff',
+              permissions: [
+                { permission: { key: 'sales.checkout' } },
+                { permission: { key: 'customer.manage' } },
+              ],
+            },
             tenant: { name: 'Luma Optical' },
             branch: { name: 'Remera' },
           },
@@ -49,6 +59,7 @@ describe('current user mapping', () => {
       tenantName: 'Luma Optical',
       branchName: 'Remera',
       isPlatformAdmin: false,
+      permissions: ['sales.checkout', 'customer.manage'],
     })
   })
 

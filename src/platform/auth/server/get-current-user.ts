@@ -12,6 +12,8 @@ export interface CurrentUser {
   tenantName: string | null
   branchName: string | null
   isPlatformAdmin: boolean
+  /** Permission keys granted by the user's membership role. Empty for platform admins (they bypass all checks server-side). */
+  permissions: string[]
 }
 
 function initialsFrom(name: string): string {
@@ -26,7 +28,10 @@ export interface CurrentUserSource {
   email: string
   status: UserStatus
   memberships: Array<{
-    role: { label: string }
+    role: {
+      label: string
+      permissions: Array<{ permission: { key: string } }>
+    }
     tenant: { name: string }
     branch: { name: string } | null
   }>
@@ -47,6 +52,10 @@ export function mapCurrentUser(user: CurrentUserSource | null): CurrentUser | nu
     ? (user.platformAssignments[0]?.role?.label ?? 'Platform Admin')
     : (membership?.role.label ?? 'Staff')
 
+  const permissions = isPlatformAdmin
+    ? []
+    : (membership?.role.permissions.map((rp) => rp.permission.key) ?? [])
+
   return {
     displayName: user.displayName,
     email: user.email,
@@ -55,6 +64,7 @@ export function mapCurrentUser(user: CurrentUserSource | null): CurrentUser | nu
     tenantName: membership?.tenant.name ?? null,
     branchName: membership?.branch?.name ?? null,
     isPlatformAdmin,
+    permissions,
   }
 }
 
@@ -84,7 +94,14 @@ export const getCurrentUser = createServerFn({
           where: { status: 'ACTIVE' },
           take: 1,
           select: {
-            role: { select: { label: true } },
+            role: {
+              select: {
+                label: true,
+                permissions: {
+                  select: { permission: { select: { key: true } } },
+                },
+              },
+            },
             tenant: { select: { name: true } },
             branch: { select: { name: true } },
           },

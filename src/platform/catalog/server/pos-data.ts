@@ -1,9 +1,16 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 
+import { posCatalogQuerySchema } from '#/features/pos/query-schema'
 import { prisma } from '#/infrastructure/db/client'
 import { resolveDataScope } from '#/platform/core/data-scope'
 import { serverFunctionContextMiddleware } from '#/platform/core/request-context'
+import {
+  includesSearchValue,
+  normalizeSearchTerm,
+  paginateArray,
+  type PaginatedListResult,
+} from '#/shared/lib/list-query'
 
 export interface PosProduct {
   id: string
@@ -27,11 +34,21 @@ export interface PosCustomer {
   tier: string | null
 }
 
+export interface PosProductListResult extends PaginatedListResult<PosProduct> {}
+
 export const listPosProducts = createServerFn({ method: 'GET' })
   .middleware([serverFunctionContextMiddleware])
-  .handler(async ({ context }): Promise<PosProduct[]> => {
+  .validator((input: unknown) => posCatalogQuerySchema.parse(input))
+  .handler(async ({ context, data }): Promise<PosProductListResult> => {
     const scope = await resolveDataScope(context)
-    if (!scope) return []
+    if (!scope) {
+      return {
+        rows: [],
+        total: 0,
+        page: data.page,
+        pageSize: data.pageSize,
+      }
+    }
 
     const products = await prisma.product.findMany({
       where: { tenantId: scope.tenantId, isActive: true },
@@ -49,7 +66,7 @@ export const listPosProducts = createServerFn({ method: 'GET' })
       },
     })
 
-    return products.map((product) => {
+    const rows = products.map((product) => {
       const metadata = (product.metadata ?? {}) as { price?: number; imageKey?: string }
       const inStock = (product.inventoryItems || []).reduce(
         (sum: number, item: { onHandQuantity: number }) => sum + item.onHandQuantity,
@@ -67,6 +84,33 @@ export const listPosProducts = createServerFn({ method: 'GET' })
         imageUrl: metadata.imageKey ? `/media/${metadata.imageKey}` : null,
       }
     })
+
+    const search = normalizeSearchTerm(data.search)
+    const filteredRows = rows.filter((row) => {
+      const matchesSearch = includesSearchValue([row.name, row.sku, row.category], search)
+      const matchesCategory = data.category === 'All' || row.category === data.category
+      const matchesAvailability =
+        data.availability === 'all' ||
+        (data.availability === 'in_stock' ? row.inStock > 0 : row.outOfStock)
+
+      return matchesSearch && matchesCategory && matchesAvailability
+    })
+
+    const sortedRows = [...filteredRows].sort((left, right) => {
+      const direction = data.sortDirection === 'desc' ? -1 : 1
+
+      switch (data.sortBy) {
+        case 'price':
+          return (left.price - right.price) * direction
+        case 'stock':
+          return (left.inStock - right.inStock) * direction
+        case 'name':
+        default:
+          return left.name.localeCompare(right.name) * direction
+      }
+    })
+
+    return paginateArray(sortedRows, data.page, data.pageSize)
   })
 
 export const searchPosCustomers = createServerFn({ method: 'GET' })

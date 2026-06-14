@@ -1,9 +1,11 @@
-export function formatCurrency(amount: number, currency: string) {
+export function formatNumberAmount(amount: number) {
   return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency,
     maximumFractionDigits: 0,
   }).format(amount)
+}
+
+export function formatCurrency(amount: number, currency: string) {
+  return `${formatNumberAmount(amount)} ${currency.toUpperCase()}`
 }
 
 export function formatDateTime(value: string) {

@@ -17,6 +17,7 @@ import {
   REFUND_APPROVAL_THRESHOLD,
   type CheckoutPaymentMethod,
 } from '#/platform/sales/lib/order-pricing'
+import { formatCurrency } from '#/shared/lib/formatting'
 
 const PAYMENT_METHOD: Record<CheckoutPaymentMethod, PaymentMethod> = {
   card: 'CARD',
@@ -827,7 +828,7 @@ export const refundOrder = createServerFn({ method: 'POST' })
         !authorized.permissions.has('tenant.manage')
       ) {
         throw new Error(
-          `Refunds over RWF ${REFUND_APPROVAL_THRESHOLD.toLocaleString()} require a tenant administrator's approval.`,
+          `Refunds over ${formatCurrency(REFUND_APPROVAL_THRESHOLD, 'RWF')} require a tenant administrator's approval.`,
         )
       }
 

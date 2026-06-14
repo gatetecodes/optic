@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import AppLayout from "@/components/AppLayout";
 import { getCurrentUser } from "#/platform/auth/server/get-current-user";
 import { getDashboardData } from "#/platform/reporting/server/get-dashboard-data";
+import { listTenantBranches } from "#/platform/inventory/server/inventory-ops";
 import {
   DollarSign,
   FlaskConical,
@@ -15,10 +16,13 @@ import {
   ArrowUpRight,
   RefreshCw,
   Inbox,
+  SlidersHorizontal,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { CurrencyAmount } from "@/components/ui/currency-amount";
 import {
   AreaChart,
   Area,
@@ -28,8 +32,6 @@ import {
   Tooltip,
   ResponsiveContainer,
 } from "recharts";
-
-const rwf = (n: number) => `RWF ${n.toLocaleString()}`;
 
 const ACTIVITY_STYLE: Record<string, { icon: typeof Clock; color: string }> = {
   COLLECTED: { icon: CheckCircle2, color: "#22c55e" },
@@ -46,7 +48,10 @@ const CustomTooltip = ({ active, payload, label }: any) => {
     return (
       <div className="bg-white border border-border rounded-lg p-3 shadow-sm text-xs">
         <p className="font-semibold text-foreground mb-1">{label}</p>
-        <p style={{ color: "#2d8a9e" }}>Revenue: RWF {payload[0]?.value?.toLocaleString()}</p>
+        <p style={{ color: "#2d8a9e" }}>
+          Revenue:{" "}
+          <CurrencyAmount amount={payload[0]?.value} amountClassName="font-semibold" />
+        </p>
         <p className="text-muted-foreground">Orders: {payload[1]?.value}</p>
       </div>
     );
@@ -54,17 +59,57 @@ const CustomTooltip = ({ active, payload, label }: any) => {
   return null;
 };
 
+const DATE_PRESETS = [
+  { label: "Today", value: "today" },
+  { label: "Last 7 days", value: "7d" },
+  { label: "Last 30 days", value: "30d" },
+  { label: "This month", value: "month" },
+] as const;
+
+type DatePreset = (typeof DATE_PRESETS)[number]["value"];
+
+function presetToDates(preset: DatePreset): { dateFrom: string; dateTo: string } {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const fmt = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const today = fmt(now);
+  if (preset === "today") return { dateFrom: today, dateTo: today };
+  if (preset === "7d") {
+    const d = new Date(now); d.setDate(d.getDate() - 6);
+    return { dateFrom: fmt(d), dateTo: today };
+  }
+  if (preset === "30d") {
+    const d = new Date(now); d.setDate(d.getDate() - 29);
+    return { dateFrom: fmt(d), dateTo: today };
+  }
+  // month
+  const d = new Date(now.getFullYear(), now.getMonth(), 1);
+  return { dateFrom: fmt(d), dateTo: today };
+}
+
 export default function Dashboard() {
   const [refreshing, setRefreshing] = useState(false);
+  const [datePreset, setDatePreset] = useState<DatePreset>("7d");
+  const [branchFilter, setBranchFilter] = useState<string>("all");
 
   const { data: user } = useQuery({
     queryKey: ["current-user"],
     queryFn: () => getCurrentUser(),
   });
 
+  const { data: branches = [] } = useQuery({
+    queryKey: ["tenant-branches"],
+    queryFn: () => listTenantBranches(),
+  });
+
+  const filters = {
+    ...presetToDates(datePreset),
+    branchId: branchFilter === "all" ? null : branchFilter,
+  };
+
   const { data: dash, isPending, refetch } = useQuery({
-    queryKey: ["dashboard-data"],
-    queryFn: () => getDashboardData(),
+    queryKey: ["dashboard-data", filters],
+    queryFn: () => getDashboardData({ data: filters }),
   });
 
   const firstName = user?.displayName.split(/\s+/)[0] ?? "";
@@ -78,11 +123,15 @@ export default function Dashboard() {
   const kpiCards = [
     {
       title: "Today's Revenue",
-      value: k ? rwf(k.todaysRevenue) : "—",
+      value: k ? <CurrencyAmount amount={k.todaysRevenue} amountClassName="font-bold" /> : "—",
       change: k?.revenueChangePct != null ? `${k.revenueChangePct > 0 ? "+" : ""}${k.revenueChangePct}%` : "—",
       positive: (k?.revenueChangePct ?? 0) >= 0,
       icon: DollarSign,
-      sub: k ? `vs. yesterday ${rwf(k.yesterdayRevenue)}` : "",
+      sub: k ? (
+        <>
+          vs. yesterday <CurrencyAmount amount={k.yesterdayRevenue} amountClassName="font-medium" />
+        </>
+      ) : "",
       color: "#2d8a9e",
       bg: "rgba(45,138,158,0.1)",
     },
@@ -125,17 +174,54 @@ export default function Dashboard() {
 
   return (
     <AppLayout title="Dashboard" subtitle={`${scopeLabel} · Live Operations`}>
-      {/* Personalized greeting */}
-      <div className="mb-5">
-        <h3
-          className="text-lg font-bold text-foreground"
-          style={{ fontFamily: "Sora, sans-serif" }}
-        >
-          {firstName ? `Welcome back, ${firstName}` : "Welcome back"}
-        </h3>
-        <p className="text-sm text-muted-foreground">
-          Here's what's happening{user?.branchName ? ` at ${user.branchName}` : ""} today.
-        </p>
+      {/* Personalized greeting + filter bar */}
+      <div className="mb-5 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <h3
+            className="text-lg font-bold text-foreground"
+            style={{ fontFamily: "Sora, sans-serif" }}
+          >
+            {firstName ? `Welcome back, ${firstName}` : "Welcome back"}
+          </h3>
+          <p className="text-sm text-muted-foreground">
+            Here's what's happening{user?.branchName ? ` at ${user.branchName}` : ""} today.
+          </p>
+        </div>
+
+        {/* Filters */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            Filters
+          </div>
+          <Select value={datePreset} onValueChange={(v) => setDatePreset(v as DatePreset)}>
+            <SelectTrigger className="h-8 text-xs w-32">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {DATE_PRESETS.map((p) => (
+                <SelectItem key={p.value} value={p.value} className="text-xs">
+                  {p.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {branches.length > 1 && (
+            <Select value={branchFilter} onValueChange={setBranchFilter}>
+              <SelectTrigger className="h-8 text-xs w-36">
+                <SelectValue placeholder="All branches" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all" className="text-xs">All branches</SelectItem>
+                {branches.map((b) => (
+                  <SelectItem key={b.id} value={b.id} className="text-xs">
+                    {b.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        </div>
       </div>
 
       {/* KPI Cards */}
@@ -234,7 +320,7 @@ export default function Dashboard() {
                   <div className="flex items-center gap-4 mt-2">
                     <div className="flex items-center gap-1.5">
                       <div className="w-3 h-0.5 rounded" style={{ background: "#2d8a9e" }} />
-                      <span className="text-xs text-muted-foreground">Revenue (RWF)</span>
+                      <span className="text-xs text-muted-foreground">Revenue</span>
                     </div>
                     <div className="flex items-center gap-1.5">
                       <div className="w-3 h-0.5 rounded" style={{ background: "#5cbdb9" }} />
@@ -278,7 +364,7 @@ export default function Dashboard() {
                         <p className="text-xs text-muted-foreground">{p.sales} sold</p>
                       </div>
                       <div className="text-sm font-semibold" style={{ color: "#0c2340" }}>
-                        {rwf(p.revenue)}
+                        <CurrencyAmount amount={p.revenue} amountClassName="font-semibold" />
                       </div>
                     </div>
                   ))}
