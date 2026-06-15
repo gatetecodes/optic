@@ -302,6 +302,23 @@ export default function POS() {
   const handleSavePaperPrescription = async (rx: PrescriptionFormValues) => {
     if (!selectedCustomer) return
 
+    const formatEyeField = (
+      eye: unknown,
+      field: 'sph' | 'cyl' | 'axis' | 'add' | 'pd',
+    ) => {
+      const value = (eye ?? {}) as {
+        sph?: unknown
+        cyl?: unknown
+        axis?: unknown
+        add?: unknown
+        pd?: unknown
+      }
+
+      return value[field] === undefined || value[field] === null
+        ? '—'
+        : String(value[field])
+    }
+
     const created = await createPrescription({
       data: {
         customerId: selectedCustomer.id,
@@ -335,15 +352,15 @@ export default function POS() {
       expiresAt: null,
       sourceType: created.sourceType,
       notes: created.notes,
-      od_sph: String((created.rightEye as Record<string, unknown>).sph ?? '—'),
-      od_cyl: String((created.rightEye as Record<string, unknown>).cyl ?? '—'),
-      od_axis: String((created.rightEye as Record<string, unknown>).axis ?? '—'),
-      od_add: String((created.rightEye as Record<string, unknown>).add ?? '—'),
-      os_sph: String((created.leftEye as Record<string, unknown>).sph ?? '—'),
-      os_cyl: String((created.leftEye as Record<string, unknown>).cyl ?? '—'),
-      os_axis: String((created.leftEye as Record<string, unknown>).axis ?? '—'),
-      os_add: String((created.leftEye as Record<string, unknown>).add ?? '—'),
-      pd: String((created.rightEye as Record<string, unknown>).pd ?? '—'),
+      od_sph: formatEyeField(created.rightEye, 'sph'),
+      od_cyl: formatEyeField(created.rightEye, 'cyl'),
+      od_axis: formatEyeField(created.rightEye, 'axis'),
+      od_add: formatEyeField(created.rightEye, 'add'),
+      os_sph: formatEyeField(created.leftEye, 'sph'),
+      os_cyl: formatEyeField(created.leftEye, 'cyl'),
+      os_axis: formatEyeField(created.leftEye, 'axis'),
+      os_add: formatEyeField(created.leftEye, 'add'),
+      pd: formatEyeField(created.rightEye, 'pd'),
       attachment: null,
     }
   }

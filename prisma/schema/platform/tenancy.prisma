@@ -15,6 +15,7 @@ model Tenant {
   memberships        StaffMembership[]
   invitations        StaffInvitation[]
   customers          Customer[]
+  patientCodeCounter PatientCodeCounter?
   products           Product[]
   productVariants    ProductVariant[]
   priceLists         PriceList[]

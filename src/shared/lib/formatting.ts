@@ -5,7 +5,10 @@ export function formatNumberAmount(amount: number) {
 }
 
 export function formatCurrency(amount: number, currency: string) {
-  return `${formatNumberAmount(amount)} ${currency.toUpperCase()}`
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: currency.toUpperCase(),
+  }).format(amount)
 }
 
 export function formatDateTime(value: string) {

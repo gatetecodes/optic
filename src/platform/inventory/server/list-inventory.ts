@@ -8,8 +8,8 @@ import {
   includesSearchValue,
   normalizeSearchTerm,
   paginateArray,
-  type PaginatedListResult,
 } from '#/shared/lib/list-query'
+import type { PaginatedListResult } from '#/shared/lib/list-query'
 
 export type StockStatus = 'in_stock' | 'low_stock' | 'out_of_stock'
 
@@ -33,10 +33,65 @@ export interface InventoryResult extends PaginatedListResult<InventoryRow> {
   summary: { totalSkus: number; inStock: number; lowStock: number; outOfStock: number }
 }
 
+export interface InventoryTransferProductOption {
+  id: string
+  name: string
+  quantity: number
+}
+
 function stockStatus(onHand: number, reorder: number | null): StockStatus {
   if (onHand <= 0) return 'out_of_stock'
   if (reorder !== null && onHand <= reorder) return 'low_stock'
   return 'in_stock'
+}
+
+async function getInventoryRows(tenantId: string, branchId: string): Promise<InventoryRow[]> {
+  const products = await prisma.product.findMany({
+    where: { tenantId, isActive: true },
+    orderBy: { updatedAt: 'desc' },
+    select: {
+      id: true,
+      sku: true,
+      name: true,
+      category: true,
+      type: true,
+      updatedAt: true,
+      metadata: true,
+      inventoryItems: {
+        where: { branchId },
+        select: { onHandQuantity: true, reorderPoint: true, updatedAt: true },
+      },
+    },
+  })
+
+  return products.map((product) => {
+    const onHand = product.inventoryItems.reduce((sum, item) => sum + item.onHandQuantity, 0)
+    const reorderPoint = product.inventoryItems.at(0)?.reorderPoint ?? null
+    const inventoryUpdatedAt = product.inventoryItems.reduce<Date | null>((latest, item) => {
+      if (!latest || item.updatedAt > latest) return item.updatedAt
+      return latest
+    }, null)
+    const lastEditedAt = inventoryUpdatedAt && inventoryUpdatedAt > product.updatedAt
+      ? inventoryUpdatedAt
+      : product.updatedAt
+    const metadata = (product.metadata ?? {}) as { price?: number; cost?: number; brand?: string; imageKey?: string }
+
+    return {
+      id: product.id,
+      sku: product.sku,
+      name: product.name,
+      brand: metadata.brand ?? product.name.split(' ')[0],
+      category: product.category,
+      productType: product.type,
+      price: metadata.price ?? null,
+      cost: metadata.cost ?? null,
+      quantity: onHand,
+      reorderPoint,
+      status: stockStatus(onHand, reorderPoint),
+      imageUrl: metadata.imageKey ? `/media/${metadata.imageKey}` : null,
+      lastEditedAt: lastEditedAt.toISOString(),
+    }
+  })
 }
 
 export const listInventory = createServerFn({ method: 'GET' })
@@ -53,51 +108,7 @@ export const listInventory = createServerFn({ method: 'GET' })
     const scope = await resolveDataScope(context)
     if (!scope?.branchId) return empty
 
-    const products = await prisma.product.findMany({
-      where: { tenantId: scope.tenantId, isActive: true },
-      orderBy: { updatedAt: 'desc' },
-      select: {
-        id: true,
-        sku: true,
-        name: true,
-        category: true,
-        type: true,
-        updatedAt: true,
-        metadata: true,
-        inventoryItems: {
-          where: { branchId: scope.branchId },
-          select: { onHandQuantity: true, reorderPoint: true, updatedAt: true },
-        },
-      },
-    })
-
-    const rows: InventoryRow[] = products.map((product) => {
-      const onHand = product.inventoryItems.reduce((sum, item) => sum + item.onHandQuantity, 0)
-      const reorderPoint = product.inventoryItems.at(0)?.reorderPoint ?? null
-      const inventoryUpdatedAt = product.inventoryItems.reduce<Date | null>((latest, item) => {
-        if (!latest || item.updatedAt > latest) return item.updatedAt
-        return latest
-      }, null)
-      const lastEditedAt = inventoryUpdatedAt && inventoryUpdatedAt > product.updatedAt
-        ? inventoryUpdatedAt
-        : product.updatedAt
-      const metadata = (product.metadata ?? {}) as { price?: number; cost?: number; brand?: string; imageKey?: string }
-      return {
-        id: product.id,
-        sku: product.sku,
-        name: product.name,
-        brand: metadata.brand ?? product.name.split(' ')[0],
-        category: product.category,
-        productType: product.type,
-        price: metadata.price ?? null,
-        cost: metadata.cost ?? null,
-        quantity: onHand,
-        reorderPoint,
-        status: stockStatus(onHand, reorderPoint),
-        imageUrl: metadata.imageKey ? `/media/${metadata.imageKey}` : null,
-        lastEditedAt: lastEditedAt.toISOString(),
-      }
-    })
+    const rows = await getInventoryRows(scope.tenantId, scope.branchId)
 
     const summary = {
       totalSkus: rows.length,
@@ -137,4 +148,21 @@ export const listInventory = createServerFn({ method: 'GET' })
       ...paginated,
       summary,
     }
+  })
+
+export const listInventoryTransferProducts = createServerFn({ method: 'GET' })
+  .middleware([serverFunctionContextMiddleware])
+  .handler(async ({ context }): Promise<InventoryTransferProductOption[]> => {
+    const scope = await resolveDataScope(context)
+    if (!scope?.branchId) return []
+
+    const rows = await getInventoryRows(scope.tenantId, scope.branchId)
+
+    return rows
+      .map((row) => ({
+        id: row.id,
+        name: row.name,
+        quantity: row.quantity,
+      }))
+      .sort((left, right) => left.name.localeCompare(right.name))
   })

@@ -130,6 +130,15 @@ function AppointmentDialog({
           throw new Error('Select a customer first.')
         }
 
+        if (!form.startsAt.trim()) {
+          throw new Error('Select an appointment start time.')
+        }
+
+        const startsAt = new Date(form.startsAt)
+        if (Number.isNaN(startsAt.getTime())) {
+          throw new Error('Enter a valid appointment start time.')
+        }
+
         await createAppointment({
           data: {
             customerId: selectedCustomer.id,
@@ -138,16 +147,24 @@ function AppointmentDialog({
               | 'PICKUP'
               | 'SERVICE'
               | 'WALK_IN',
-            startsAt: new Date(form.startsAt).toISOString(),
+            startsAt: startsAt.toISOString(),
             endsAt: form.endsAt ? new Date(form.endsAt).toISOString() : null,
             notes: form.notes || null,
           },
         })
       } else {
+        if (!form.firstName.trim()) {
+          throw new Error('Enter the walk-in patient first name.')
+        }
+
+        if (!form.lastName.trim()) {
+          throw new Error('Enter the walk-in patient last name.')
+        }
+
         await createWalkInVisit({
           data: {
-            firstName: form.firstName,
-            lastName: form.lastName,
+            firstName: form.firstName.trim(),
+            lastName: form.lastName.trim(),
             phone: form.phone || null,
             notes: form.notes || null,
           },

@@ -7,22 +7,25 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Label } from "@/components/ui/label";
 import { NumberInput } from "@/components/ui/number-input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import type { InventoryItemView } from "@/features/inventory/types";
 import { createTransfer, listTenantBranches } from "#/platform/inventory/server/inventory-ops";
+import { listInventoryTransferProducts } from "#/platform/inventory/server/list-inventory";
 
 export function NewTransferModal({
   open,
   onClose,
-  products,
 }: {
   open: boolean;
   onClose: () => void;
-  products: InventoryItemView[];
 }) {
   const queryClient = useQueryClient();
   const { data: branches = [] } = useQuery({
     queryKey: ["tenant-branches"],
     queryFn: () => listTenantBranches(),
+    enabled: open,
+  });
+  const { data: products = [] } = useQuery({
+    queryKey: ["inventory-transfer-products"],
+    queryFn: () => listInventoryTransferProducts(),
     enabled: open,
   });
 
@@ -70,7 +73,7 @@ export function NewTransferModal({
               <SelectContent>
                 {products.map((product) => (
                   <SelectItem key={product.id} value={product.id} className="text-sm">
-                    {product.name} · {product.qty} on hand
+                    {product.name} · {product.quantity} on hand
                   </SelectItem>
                 ))}
               </SelectContent>

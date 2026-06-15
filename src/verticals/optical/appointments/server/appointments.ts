@@ -385,7 +385,7 @@ export const createWalkInVisit = createServerFn({ method: 'POST' })
       let customerId = data.customerId ?? null
 
       if (!customerId) {
-        const code = await nextPatientCode(scope.tenantId)
+        const code = await nextPatientCode(tx, scope.tenantId)
         const customer = await tx.customer.create({
           data: {
             tenantId: scope.tenantId,
