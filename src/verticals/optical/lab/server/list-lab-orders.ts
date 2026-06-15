@@ -1,5 +1,6 @@
 import { createServerFn } from '@tanstack/react-start'
 import type { LabFulfillmentStatus } from '@prisma/client'
+import { z } from 'zod'
 
 import { labTrackerQuerySchema } from '#/features/lab-tracker/query-schema'
 import { prisma } from '#/infrastructure/db/client'
@@ -9,8 +10,8 @@ import {
   includesSearchValue,
   normalizeSearchTerm,
   paginateArray,
-  type PaginatedListResult,
 } from '#/shared/lib/list-query'
+import type { PaginatedListResult } from '#/shared/lib/list-query'
 
 /** Lab fulfillment stages in workflow order — drives the tracker columns. */
 export const LAB_STAGES: { key: LabFulfillmentStatus; label: string }[] = [
@@ -135,4 +136,142 @@ export const listLabOrders = createServerFn({ method: 'GET' })
     })
 
     return paginateArray(sortedRows, data.page, data.pageSize)
+  })
+
+interface PrescriptionSummary {
+  od_sph: string
+  od_cyl: string
+  od_axis: string
+  od_add: string
+  os_sph: string
+  os_cyl: string
+  os_axis: string
+  os_add: string
+}
+
+export interface LabOrderDetail {
+  id: string
+  orderRef: string
+  salesOrderId: string
+  patient: string
+  frame: string
+  lensType: string
+  status: LabFulfillmentStatus
+  priority: LabPriority
+  dueDate: string | null
+  daysLeft: number | null
+  technician: string | null
+  assignedToId: string | null
+  externalVendorRef: string | null
+  vendorMode: 'IN_HOUSE' | 'OUTSOURCED'
+  notes: string | null
+  isRemake: boolean
+  rootCause: string | null
+  remakes: Array<{ id: string; status: LabFulfillmentStatus; rootCause: string | null; createdAt: string }>
+  prescription: PrescriptionSummary | null
+}
+
+function rxField(eye: unknown, key: string): string {
+  const value = (eye ?? {}) as Record<string, unknown>
+  const field = value[key]
+  if (field === undefined || field === null) return '—'
+  return typeof field === 'string' || typeof field === 'number' ? String(field) : '—'
+}
+
+function extractPrescriptionSummary(rightEye: unknown, leftEye: unknown): PrescriptionSummary {
+  return {
+    od_sph: rxField(rightEye, 'sph'),
+    od_cyl: rxField(rightEye, 'cyl'),
+    od_axis: rxField(rightEye, 'axis'),
+    od_add: rxField(rightEye, 'add'),
+    os_sph: rxField(leftEye, 'sph'),
+    os_cyl: rxField(leftEye, 'cyl'),
+    os_axis: rxField(leftEye, 'axis'),
+    os_add: rxField(leftEye, 'add'),
+  }
+}
+
+export const getLabOrderDetail = createServerFn({ method: 'GET' })
+  .middleware([serverFunctionContextMiddleware])
+  .validator((input: unknown) => z.object({ id: z.string() }).parse(input))
+  .handler(async ({ context, data }): Promise<LabOrderDetail | null> => {
+    const scope = await resolveDataScope(context)
+    if (!scope) return null
+
+    const order = await prisma.labWorkOrder.findFirst({
+      where: {
+        id: data.id,
+        tenantId: scope.tenantId,
+        ...(scope.branchIds.length ? { branchId: { in: scope.branchIds } } : {}),
+      },
+      select: {
+        id: true,
+        status: true,
+        dueAt: true,
+        assignedToId: true,
+        externalVendorRef: true,
+        rootCause: true,
+        isRemake: true,
+        metadata: true,
+        salesOrder: {
+          select: {
+            id: true,
+            orderNumber: true,
+            customer: { select: { firstName: true, lastName: true } },
+            lines: {
+              where: { lineGroupKey: { not: null }, prescriptionId: { not: null } },
+              take: 1,
+              select: {
+                prescription: { select: { rightEye: true, leftEye: true } },
+              },
+            },
+          },
+        },
+        remakes: {
+          select: { id: true, status: true, rootCause: true, createdAt: true },
+          orderBy: { createdAt: 'desc' },
+        },
+      },
+    })
+
+    if (!order) return null
+
+    const meta = (order.metadata ?? {}) as {
+      frame?: string
+      lensType?: string
+      technician?: string
+      vendorMode?: string
+      notes?: string
+    }
+    const daysLeft = daysFromNow(order.dueAt)
+    const customer = order.salesOrder.customer
+    const rxLine = order.salesOrder.lines[0]?.prescription ?? null
+    const prescription = rxLine ? extractPrescriptionSummary(rxLine.rightEye, rxLine.leftEye) : null
+
+    return {
+      id: order.id,
+      orderRef: order.salesOrder.orderNumber,
+      salesOrderId: order.salesOrder.id,
+      patient: `${customer.firstName} ${customer.lastName}`,
+      frame: meta.frame ?? '—',
+      lensType: meta.lensType ?? '—',
+      status: order.status,
+      priority: priorityFor(daysLeft, order.status),
+      dueDate: order.dueAt?.toISOString() ?? null,
+      daysLeft,
+      technician: meta.technician ?? null,
+      assignedToId: order.assignedToId ?? null,
+      externalVendorRef: order.externalVendorRef ?? null,
+      vendorMode: meta.vendorMode === 'OUTSOURCED' ? 'OUTSOURCED' : 'IN_HOUSE',
+      notes: meta.notes ?? null,
+      isRemake: order.isRemake,
+      rootCause: order.rootCause ?? null,
+      remakes: order.remakes.map((r) => ({
+        id: r.id,
+        status: r.status,
+        rootCause: r.rootCause ?? null,
+        createdAt: r.createdAt.toISOString(),
+      })),
+      prescription,
+    }
   })

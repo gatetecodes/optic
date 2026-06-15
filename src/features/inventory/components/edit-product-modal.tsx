@@ -7,32 +7,47 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NumberInput } from "@/components/ui/number-input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { InventoryItemView } from "@/features/inventory/types";
 import { readFileAsDataUrl } from "@/features/inventory/lib/read-file-as-data-url";
 import { updateProduct } from "#/platform/catalog/server/product-mutations";
+
+type ProductType = "STOCK" | "MADE_TO_ORDER" | "SERVICE";
+
+const PRODUCT_TYPES: { value: ProductType; label: string }[] = [
+  { value: "STOCK", label: "Stock" },
+  { value: "MADE_TO_ORDER", label: "Made to Order" },
+  { value: "SERVICE", label: "Service" },
+];
+
+function coerceProductType(raw: string): ProductType {
+  if (raw === "MADE_TO_ORDER" || raw === "SERVICE") return raw;
+  return "STOCK";
+}
 
 export function EditProductModal({
   open,
   onClose,
   item,
-}: {
+}: Readonly<{
   open: boolean;
   onClose: () => void;
   item: InventoryItemView | null;
-}) {
+}>) {
   const queryClient = useQueryClient();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [form, setForm] = useState({
-    name: item?.name || "",
-    sku: item?.sku || "",
-    brand: item?.brand || "",
-    category: item?.category || "Frames",
-    price: item?.price === null || item?.price === undefined ? "" : String(item.price),
-    cost: item?.cost || "",
-    qty: String(item?.qty || ""),
-    reorder: String(item?.reorder || ""),
+    name: item?.name ?? "",
+    sku: item?.sku ?? "",
+    brand: item?.brand ?? "",
+    category: item?.category ?? "Frames",
+    productType: coerceProductType(item?.productType ?? "STOCK"),
+    price: item?.price == null ? "" : String(item.price),
+    cost: item?.cost == null ? "" : String(item.cost),
+    qty: String(item?.qty ?? ""),
+    reorder: String(item?.reorder ?? ""),
   });
 
   const onPickImage = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -51,6 +66,8 @@ export function EditProductModal({
           name: form.name,
           sku: form.sku,
           brand: form.brand,
+          category: form.category,
+          productType: form.productType,
           price: form.price,
           cost: form.cost,
           qty: form.qty,
@@ -81,9 +98,9 @@ export function EditProductModal({
             <Label className="text-xs font-semibold">Product Image</Label>
             <label className="flex items-center gap-3 p-3 rounded-xl border border-dashed border-border cursor-pointer hover:bg-muted/40 transition-colors">
               {imagePreview ? (
-                <img src={imagePreview} alt="Preview" className="w-14 h-14 rounded-lg object-cover flex-shrink-0" />
+                <img src={imagePreview} alt="Preview" className="w-14 h-14 rounded-lg object-cover shrink-0" />
               ) : (
-                <div className="w-14 h-14 rounded-lg bg-muted flex items-center justify-center flex-shrink-0">
+                <div className="w-14 h-14 rounded-lg bg-muted flex items-center justify-center shrink-0">
                   <ImagePlus className="w-5 h-5 text-muted-foreground" />
                 </div>
               )}
@@ -106,6 +123,28 @@ export function EditProductModal({
           <div className="space-y-1">
             <Label className="text-xs font-semibold">Brand</Label>
             <Input className="h-9 text-sm" value={form.brand} onChange={(event) => setForm({ ...form, brand: event.target.value })} />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs font-semibold">Category</Label>
+            <Select value={form.category} onValueChange={(value) => setForm({ ...form, category: value })}>
+              <SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {["Frames", "Lenses", "Contact Lenses", "Accessories"].map((cat) => (
+                  <SelectItem key={cat} value={cat} className="text-sm">{cat}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs font-semibold">Product Type</Label>
+            <Select value={form.productType} onValueChange={(value) => setForm({ ...form, productType: value as ProductType })}>
+              <SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {PRODUCT_TYPES.map((pt) => (
+                  <SelectItem key={pt.value} value={pt.value} className="text-sm">{pt.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <div className="space-y-1">
             <Label className="text-xs font-semibold">Selling Price <span className="ml-1 text-[10px] font-medium uppercase tracking-[0.08em] text-muted-foreground">RWF</span></Label>

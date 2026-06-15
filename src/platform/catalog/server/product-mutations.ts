@@ -47,10 +47,13 @@ async function nextGeneratedSku(tenantId: string, name: string): Promise<string>
   throw new Error('Could not generate a unique SKU for this product.')
 }
 
+const PRODUCT_TYPES = ['STOCK', 'MADE_TO_ORDER', 'SERVICE'] as const
+
 const createInput = z.object({
   name: z.string().trim().min(1),
   sku: z.string().trim().optional().default(''),
   category: z.string().trim().min(1),
+  productType: z.enum(PRODUCT_TYPES).optional(),
   brand: z.string().trim().optional(),
   price: z.string().optional(),
   cost: z.string().optional(),
@@ -78,7 +81,7 @@ export const createProduct = createServerFn({ method: 'POST' })
         sku,
         name: data.name,
         category: data.category,
-        type: typeForCategory(data.category),
+        type: data.productType ?? typeForCategory(data.category),
         isActive: true,
         metadata: { price, brand: data.brand ?? null, cost: parseMoney(data.cost), imageKey },
         inventoryItems: {
@@ -101,6 +104,8 @@ const updateInput = z.object({
   id: z.string(),
   name: z.string().trim().min(1),
   sku: z.string().trim().optional().default(''),
+  category: z.string().trim().optional(),
+  productType: z.enum(PRODUCT_TYPES).optional(),
   brand: z.string().trim().optional(),
   price: z.string().optional(),
   cost: z.string().optional(),
@@ -131,6 +136,8 @@ export const updateProduct = createServerFn({ method: 'POST' })
       data: {
         name: data.name,
         sku,
+        ...(data.category ? { category: data.category } : {}),
+        ...(data.productType ? { type: data.productType } : {}),
         metadata: {
           ...prevMeta,
           price: parseMoney(data.price),

@@ -11,7 +11,6 @@ import { LabCard } from '@/features/lab-tracker/components/lab-card'
 import { NewLabOrderModal } from '@/features/lab-tracker/components/new-lab-order-modal'
 import { labColumns, type Stage } from '@/features/lab-tracker/types'
 import {
-  LAB_STAGES,
   listLabOrders,
   type LabOrderItem,
 } from '#/verticals/optical/lab/server/list-lab-orders'
@@ -58,199 +57,174 @@ export default function LabTracker() {
       title="Lab Tracker"
       subtitle="Optical lab work-order pipeline — Kanban"
     >
-      <div className="flex items-center gap-4 mb-4 overflow-x-auto pb-1">
+      {/* Row 1: stage filter pills + New Lab Order */}
+      <div className="flex flex-wrap items-center gap-2 mb-3">
+        <button
+          type="button"
+          onClick={() => navigate({ search: (previous) => ({ ...previous, page: 1, status: 'all' }) })}
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+            query.status === 'all'
+              ? 'bg-slate-800 text-white border-slate-800'
+              : 'bg-white text-slate-600 border-slate-200 hover:border-slate-400'
+          }`}
+        >
+          All stages
+          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${query.status === 'all' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'}`}>
+            {orders.length}
+          </span>
+        </button>
         {labColumns.map((column) => {
           const Icon = column.icon
+          const isActive = query.status === column.id
           return (
-            <div
+            <button
               key={column.id}
-              className="flex items-center gap-2 px-3 py-2 rounded-xl flex-shrink-0"
-              style={{
-                background: column.bg,
-                border: `1px solid ${column.color}22`,
-              }}
-            >
-              <Icon className="w-3.5 h-3.5" style={{ color: column.color }} />
-              <span className="text-xs font-semibold" style={{ color: column.color }}>
-                {column.label}
-              </span>
-              <span
-                className="text-xs font-bold px-1.5 py-0.5 rounded-full"
-                style={{
-                  background: `${column.color}22`,
-                  color: column.color,
-                }}
-              >
-                {totals[column.id]}
-              </span>
-            </div>
-          )
-        })}
-
-        <div className="ml-auto flex gap-2 flex-shrink-0 flex-wrap justify-end">
-          <div className="relative w-56 max-w-full">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
-            <Input
-              placeholder="Search lab orders..."
-              className="h-8 pl-8 text-xs"
-              value={query.search}
-              onChange={(event) =>
+              type="button"
+              onClick={() =>
                 navigate({
                   search: (previous) => ({
                     ...previous,
                     page: 1,
-                    search: event.target.value,
+                    status: isActive ? 'all' : column.id,
                   }),
                 })
               }
-            />
-          </div>
-          <Select
-            value={query.status}
-            onValueChange={(value) =>
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-all"
+              style={
+                isActive
+                  ? { background: column.color, color: 'white', borderColor: column.color }
+                  : { background: column.bg, color: column.color, borderColor: `${column.color}44` }
+              }
+            >
+              <Icon className="w-3 h-3" />
+              {column.label}
+              <span
+                className="text-[10px] font-bold px-1.5 py-0.5 rounded-full"
+                style={
+                  isActive
+                    ? { background: 'rgba(255,255,255,0.25)', color: 'white' }
+                    : { background: `${column.color}22`, color: column.color }
+                }
+              >
+                {totals[column.id]}
+              </span>
+            </button>
+          )
+        })}
+        <Button
+          size="sm"
+          className="ml-auto h-8 text-xs"
+          style={{ background: '#2d8a9e', color: 'white' }}
+          onClick={() => setNewLabOrderOpen(true)}
+        >
+          <Plus className="w-3 h-3 mr-1" /> New Lab Order
+        </Button>
+      </div>
+
+      {/* Row 2: search + filters */}
+      <div className="flex flex-wrap items-center gap-2 mb-4">
+        <div className="relative w-56 max-w-full">
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
+          <Input
+            placeholder="Search lab orders..."
+            className="h-8 pl-8 text-xs"
+            value={query.search}
+            onChange={(event) =>
               navigate({
                 search: (previous) => ({
                   ...previous,
                   page: 1,
-                  status: value as typeof previous.status,
+                  search: event.target.value,
                 }),
               })
             }
-          >
-            <SelectTrigger className="h-8 w-[150px] text-xs">
-              <SelectValue placeholder="All stages" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all" className="text-xs">
-                All stages
-              </SelectItem>
-              {LAB_STAGES.map((stage) => (
-                <SelectItem key={stage.key} value={stage.key} className="text-xs">
-                  {stage.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select
-            value={query.priority}
-            onValueChange={(value) =>
-              navigate({
-                search: (previous) => ({
-                  ...previous,
-                  page: 1,
-                  priority: value as typeof previous.priority,
-                }),
-              })
-            }
-          >
-            <SelectTrigger className="h-8 w-[120px] text-xs">
-              <SelectValue placeholder="Priority" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all" className="text-xs">
-                All priority
-              </SelectItem>
-              <SelectItem value="normal" className="text-xs">
-                Normal
-              </SelectItem>
-              <SelectItem value="rush" className="text-xs">
-                Rush
-              </SelectItem>
-              <SelectItem value="urgent" className="text-xs">
-                Urgent
-              </SelectItem>
-            </SelectContent>
-          </Select>
-          <Select
-            value={query.due}
-            onValueChange={(value) =>
-              navigate({
-                search: (previous) => ({
-                  ...previous,
-                  page: 1,
-                  due: value as typeof previous.due,
-                }),
-              })
-            }
-          >
-            <SelectTrigger className="h-8 w-[120px] text-xs">
-              <SelectValue placeholder="Due" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all" className="text-xs">
-                All due dates
-              </SelectItem>
-              <SelectItem value="overdue" className="text-xs">
-                Overdue
-              </SelectItem>
-              <SelectItem value="today" className="text-xs">
-                Due today
-              </SelectItem>
-              <SelectItem value="upcoming" className="text-xs">
-                Upcoming
-              </SelectItem>
-            </SelectContent>
-          </Select>
-          <Select
-            value={query.sortBy}
-            onValueChange={(value) =>
-              navigate({
-                search: (previous) => ({
-                  ...previous,
-                  page: 1,
-                  sortBy: value as typeof previous.sortBy,
-                }),
-              })
-            }
-          >
-            <SelectTrigger className="h-8 w-[120px] text-xs">
-              <SelectValue placeholder="Sort by" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="dueDate" className="text-xs">
-                Due date
-              </SelectItem>
-              <SelectItem value="patient" className="text-xs">
-                Patient
-              </SelectItem>
-              <SelectItem value="priority" className="text-xs">
-                Priority
-              </SelectItem>
-            </SelectContent>
-          </Select>
-          <Select
-            value={query.sortDirection}
-            onValueChange={(value) =>
-              navigate({
-                search: (previous) => ({
-                  ...previous,
-                  page: 1,
-                  sortDirection: value as typeof previous.sortDirection,
-                }),
-              })
-            }
-          >
-            <SelectTrigger className="h-8 w-[100px] text-xs">
-              <SelectValue placeholder="Order" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="asc" className="text-xs">
-                Ascending
-              </SelectItem>
-              <SelectItem value="desc" className="text-xs">
-                Descending
-              </SelectItem>
-            </SelectContent>
-          </Select>
-          <Button
-            size="sm"
-            className="h-8 text-xs"
-            style={{ background: '#2d8a9e', color: 'white' }}
-            onClick={() => setNewLabOrderOpen(true)}
-          >
-            <Plus className="w-3 h-3 mr-1" /> New Lab Order
-          </Button>
+          />
         </div>
+        <Select
+          value={query.priority}
+          onValueChange={(value) =>
+            navigate({
+              search: (previous) => ({
+                ...previous,
+                page: 1,
+                priority: value as typeof previous.priority,
+              }),
+            })
+          }
+        >
+          <SelectTrigger className="h-8 w-[130px] text-xs">
+            <SelectValue placeholder="All priority" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all" className="text-xs">All priority</SelectItem>
+            <SelectItem value="normal" className="text-xs">Normal</SelectItem>
+            <SelectItem value="rush" className="text-xs">Rush</SelectItem>
+            <SelectItem value="urgent" className="text-xs">Urgent</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select
+          value={query.due}
+          onValueChange={(value) =>
+            navigate({
+              search: (previous) => ({
+                ...previous,
+                page: 1,
+                due: value as typeof previous.due,
+              }),
+            })
+          }
+        >
+          <SelectTrigger className="h-8 w-[130px] text-xs">
+            <SelectValue placeholder="All due dates" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all" className="text-xs">All due dates</SelectItem>
+            <SelectItem value="overdue" className="text-xs">Overdue</SelectItem>
+            <SelectItem value="today" className="text-xs">Due today</SelectItem>
+            <SelectItem value="upcoming" className="text-xs">Upcoming</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select
+          value={query.sortBy}
+          onValueChange={(value) =>
+            navigate({
+              search: (previous) => ({
+                ...previous,
+                page: 1,
+                sortBy: value as typeof previous.sortBy,
+              }),
+            })
+          }
+        >
+          <SelectTrigger className="h-8 w-[120px] text-xs">
+            <SelectValue placeholder="Sort by" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="dueDate" className="text-xs">Due date</SelectItem>
+            <SelectItem value="patient" className="text-xs">Patient</SelectItem>
+            <SelectItem value="priority" className="text-xs">Priority</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select
+          value={query.sortDirection}
+          onValueChange={(value) =>
+            navigate({
+              search: (previous) => ({
+                ...previous,
+                page: 1,
+                sortDirection: value as typeof previous.sortDirection,
+              }),
+            })
+          }
+        >
+          <SelectTrigger className="h-8 w-[110px] text-xs">
+            <SelectValue placeholder="Order" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="asc" className="text-xs">Ascending</SelectItem>
+            <SelectItem value="desc" className="text-xs">Descending</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
 
       {isPending ? (
@@ -279,7 +253,7 @@ export default function LabTracker() {
             )
 
             return (
-              <div key={column.id} className="flex-shrink-0 w-64 xl:w-72 flex flex-col">
+              <div key={column.id} className="shrink-0 w-64 xl:w-72 flex flex-col">
                 <div
                   className="flex items-center gap-2 px-3 py-2.5 rounded-t-xl"
                   style={{
@@ -289,7 +263,7 @@ export default function LabTracker() {
                   }}
                 >
                   <div
-                    className="w-6 h-6 rounded-lg flex items-center justify-center flex-shrink-0"
+                    className="w-6 h-6 rounded-lg flex items-center justify-center shrink-0"
                     style={{ background: `${column.color}22` }}
                   >
                     <Icon className="w-3.5 h-3.5" style={{ color: column.color }} />

@@ -12,7 +12,7 @@ describe('current user mapping', () => {
         memberships: [
           {
             role: {
-              label: 'Tenant Admin',
+              label: 'Store Admin',
               permissions: [{ permission: { key: 'tenant.manage' } }],
             },
             tenant: { name: 'Luma Optical' },

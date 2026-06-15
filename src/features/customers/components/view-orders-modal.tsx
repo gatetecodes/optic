@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Loader2 } from "lucide-react";
+import { FlaskConical, Loader2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { CurrencyAmount } from "@/components/ui/currency-amount";
@@ -11,6 +11,7 @@ import type { Patient } from "@/features/customers/types";
 import { formatDate } from "@/features/customers/utils";
 import type { CustomerOrderRow } from "#/platform/customers/server/list-customers";
 import { refundOrder, settleOrderBalance } from "#/platform/sales/server/checkout";
+import { createLabWorkOrder } from "#/verticals/optical/lab/server/lab-mutations";
 
 const ORDER_STATUS_STYLE: Record<string, { bg: string; color: string; label: string }> = {
   READY: { bg: "rgba(34,197,94,0.1)", color: "#16a34a", label: "Ready" },
@@ -29,13 +30,13 @@ export function ViewOrdersModal({
   patient,
   orders,
   onChanged,
-}: {
+}: Readonly<{
   open: boolean;
   onClose: () => void;
   patient: Patient;
   orders: CustomerOrderRow[];
   onChanged: () => Promise<void>;
-}) {
+}>) {
   const [settlingOrder, setSettlingOrder] = useState<CustomerOrderRow | null>(null);
   const [refundingOrder, setRefundingOrder] = useState<CustomerOrderRow | null>(null);
   const [settlementAmount, setSettlementAmount] = useState("");
@@ -43,6 +44,9 @@ export function ViewOrdersModal({
   const [refundReason, setRefundReason] = useState("Customer requested reversal");
   const [submitting, setSubmitting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [sendingLabId, setSendingLabId] = useState<string | null>(null);
+  const [sentLabIds, setSentLabIds] = useState<Set<string>>(new Set());
+  const [sendLabError, setSendLabError] = useState<string | null>(null);
 
   const openSettlement = (order: CustomerOrderRow) => {
     setActionError(null);
@@ -55,6 +59,20 @@ export function ViewOrdersModal({
     setActionError(null);
     setRefundReason("Customer requested reversal");
     setRefundingOrder(order);
+  };
+
+  const handleSendToLab = async (order: CustomerOrderRow) => {
+    setSendingLabId(order.id);
+    setSendLabError(null);
+    try {
+      await createLabWorkOrder({ data: { orderNumber: order.orderNumber } });
+      setSentLabIds((prev) => new Set(prev).add(order.id));
+      await onChanged();
+    } catch (err) {
+      setSendLabError(err instanceof Error ? err.message : "Could not create lab order.");
+    } finally {
+      setSendingLabId(null);
+    }
   };
 
   const handleSettleBalance = async () => {
@@ -117,6 +135,8 @@ export function ViewOrdersModal({
                 const status = ORDER_STATUS_STYLE[order.status] ?? { bg: "rgba(148,163,184,0.1)", color: "#64748b", label: order.status };
                 const showSettle = order.balance > 0 && order.status !== "REFUNDED" && order.status !== "DRAFT" && order.status !== "CANCELLED";
                 const showRefund = order.refundableAmount > 0 && order.status !== "REFUNDED" && order.status !== "DRAFT" && order.status !== "CANCELLED";
+                const showSendToLab = order.status === "CONFIRMED" && !sentLabIds.has(order.id);
+                const isSendingThis = sendingLabId === order.id;
 
                 return (
                   <div key={order.id} className="rounded-xl border border-border p-3 hover:bg-muted/30 transition-colors">
@@ -131,14 +151,26 @@ export function ViewOrdersModal({
                           <div><p>Paid</p><p className="font-semibold text-foreground"><CurrencyAmount amount={order.paid} amountClassName="font-semibold" /></p></div>
                           <div><p>Balance</p><p className="font-semibold text-foreground"><CurrencyAmount amount={order.balance} amountClassName="font-semibold" /></p></div>
                         </div>
-                        {showSettle || showRefund ? (
+                        {(showSettle || showRefund || showSendToLab) ? (
                           <div className="mt-3 flex flex-wrap gap-2">
                             {showSettle ? <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => openSettlement(order)}>Settle Balance</Button> : null}
                             {showRefund ? <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => openRefund(order)}>Refund Order</Button> : null}
+                            {showSendToLab ? (
+                              <Button size="sm" variant="outline" className="h-7 text-xs" disabled={isSendingThis} onClick={() => void handleSendToLab(order)}>
+                                {isSendingThis ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <FlaskConical className="w-3 h-3 mr-1" />}
+                                Send to Lab
+                              </Button>
+                            ) : null}
                           </div>
                         ) : null}
+                        {sentLabIds.has(order.id) ? (
+                          <p className="mt-2 text-[11px] text-emerald-600 font-medium">Lab order created — visible in Lab Tracker.</p>
+                        ) : null}
+                        {sendLabError && sendingLabId === null && showSendToLab ? (
+                          <p className="mt-2 text-[11px] text-red-600">{sendLabError}</p>
+                        ) : null}
                       </div>
-                      <div className="text-right flex-shrink-0">
+                      <div className="text-right shrink-0">
                         <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full" style={{ background: status.bg, color: status.color }}>{status.label}</span>
                       </div>
                     </div>
@@ -151,7 +183,7 @@ export function ViewOrdersModal({
         </DialogContent>
       </Dialog>
 
-      <Dialog open={!!settlingOrder} onOpenChange={(nextOpen) => (!nextOpen ? setSettlingOrder(null) : undefined)}>
+      <Dialog open={settlingOrder !== null} onOpenChange={(nextOpen) => (nextOpen ? undefined : setSettlingOrder(null))}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
             <DialogTitle style={{ fontFamily: "Sora, sans-serif" }}>Settle Balance</DialogTitle>
@@ -191,7 +223,7 @@ export function ViewOrdersModal({
         </DialogContent>
       </Dialog>
 
-      <Dialog open={!!refundingOrder} onOpenChange={(nextOpen) => (!nextOpen ? setRefundingOrder(null) : undefined)}>
+      <Dialog open={refundingOrder !== null} onOpenChange={(nextOpen) => (nextOpen ? undefined : setRefundingOrder(null))}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
             <DialogTitle style={{ fontFamily: "Sora, sans-serif" }}>Refund Order</DialogTitle>

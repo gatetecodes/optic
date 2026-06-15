@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getRouteApi, useNavigate } from '@tanstack/react-router'
 import {
+  AlertCircle,
   Banknote,
   CheckCircle2,
   CreditCard,
@@ -33,17 +34,17 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Separator } from '@/components/ui/separator'
 import { CashDrawerModal } from '@/features/pos/components/cash-drawer-modal'
 import { ChangePatientModal } from '@/features/pos/components/change-patient-modal'
+import { OpticalConfiguratorModal } from '@/features/pos/components/optical-configurator-modal'
 import {
-  type CartItem,
-  type CatalogProduct,
-  type PaymentMethod,
+  isOpticalCatalogProduct,
+  requiresOpticalMeasurements,
   toCatalogProduct,
 } from '@/features/pos/types'
+import type { CartItem, CatalogProduct, PaymentMethod } from '@/features/pos/types'
 import { cn } from '@/lib/utils'
-import {
-  listPosProducts,
-  type PosCustomer,
-} from '#/platform/catalog/server/pos-data'
+import { getPosCustomerById, listPosProducts } from '#/platform/catalog/server/pos-data'
+import { getCustomerDetail } from '#/platform/customers/server/list-customers'
+import type { PosCustomer } from '#/platform/catalog/server/pos-data'
 import {
   calculateOrderAmounts,
   resolveCapturedAmount,
@@ -54,6 +55,10 @@ import {
   createQuote,
   createSale,
 } from '#/platform/sales/server/checkout'
+import type { OpticalBundleDraftState } from '@/features/pos/components/optical-configurator-modal'
+import { recordMeasurement } from '#/verticals/optical/measurements/server/measurement-mutations'
+import { createPrescription } from '#/verticals/optical/prescriptions/server/prescription-mutations'
+import type { PrescriptionFormValues } from '@/features/customers/types'
 
 const posRouteApi = getRouteApi('/pos')
 
@@ -64,7 +69,8 @@ export default function POS() {
   const [paymentOpen, setPaymentOpen] = useState(false)
   const [changePatientOpen, setChangePatientOpen] = useState(false)
   const [cashDrawerOpen, setCashDrawerOpen] = useState(false)
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('card')
+  const [opticalConfiguratorOpen, setOpticalConfiguratorOpen] = useState(false)
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash')
   const [cashAmount, setCashAmount] = useState('')
   const [insuranceAmount, setInsuranceAmount] = useState('120000')
   const [processing, setProcessing] = useState(false)
@@ -85,6 +91,7 @@ export default function POS() {
   const [selectedCustomer, setSelectedCustomer] = useState<PosCustomer | null>(
     null,
   )
+  const [opticalBundle, setOpticalBundle] = useState<OpticalBundleDraftState | null>(null)
   const queryClient = useQueryClient()
 
   const { data: catalogData, isPending } = useQuery({
@@ -92,6 +99,24 @@ export default function POS() {
     queryFn: () => listPosProducts({ data: query }),
   })
   const catalog = (catalogData?.rows ?? []).map(toCatalogProduct)
+  const { data: customerDetail } = useQuery({
+    queryKey: ['pos-customer-detail', selectedCustomer?.id ?? null],
+    queryFn: () => getCustomerDetail({ data: { customerId: selectedCustomer!.id } }),
+    enabled: !!selectedCustomer,
+  })
+
+  const { data: preloadedCustomer } = useQuery({
+    queryKey: ['pos-customer-by-id', query.customerId],
+    queryFn: () => getPosCustomerById({ data: { id: query.customerId! } }),
+    enabled: !!query.customerId,
+  })
+
+  useEffect(() => {
+    if (preloadedCustomer && !selectedCustomer) {
+      setSelectedCustomer(preloadedCustomer)
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preloadedCustomer])
 
   const addToCart = (product: CatalogProduct) => {
     setCart((previous) => {
@@ -109,6 +134,10 @@ export default function POS() {
           price: product.price,
           qty: 1,
           sku: product.sku,
+          category: product.category,
+          productType: product.productType,
+          prescriptionPolicy: product.prescriptionPolicy,
+          opticalMetadata: product.opticalMetadata,
         },
       ]
     })
@@ -135,7 +164,26 @@ export default function POS() {
   useEffect(() => {
     setActiveQuote(null)
     setQuoteError(null)
+    setOpticalBundle(null)
   }, [cartSignature, selectedCustomer?.id])
+
+  const opticalCartItems = useMemo(
+    () => cart.filter((item) => isOpticalCatalogProduct(item)),
+    [cart],
+  )
+  const opticalConfigRequired = opticalCartItems.length > 0
+  const opticalPrescriptionRequired = opticalCartItems.some(
+    (item) => item.prescriptionPolicy === 'REQUIRED',
+  )
+  const opticalMeasurementsRequired = opticalCartItems.some((item) =>
+    requiresOpticalMeasurements(item),
+  )
+  const opticalBundleReady =
+    !opticalConfigRequired ||
+    (!!selectedCustomer &&
+      !!opticalBundle &&
+      (!opticalPrescriptionRequired || !!opticalBundle.prescriptionId) &&
+      (!opticalMeasurementsRequired || opticalBundle.measurementIds.length > 0))
 
   const { subtotal, discount, tax: vat, total } = calculateOrderAmounts(
     cart.reduce((sum, item) => sum + item.price * item.qty, 0),
@@ -165,6 +213,7 @@ export default function POS() {
         data: {
           customerId: selectedCustomer.id,
           items: cart.map((item) => ({ productId: item.id, qty: item.qty })),
+          opticalBundle: opticalBundle ?? undefined,
         },
       })
 
@@ -206,6 +255,7 @@ export default function POS() {
                 productId: item.id,
                 qty: item.qty,
               })),
+              opticalBundle: opticalBundle ?? undefined,
             },
           })
       setPaymentResult({
@@ -220,11 +270,12 @@ export default function POS() {
         queryClient.invalidateQueries({ queryKey: ['dashboard-data'] }),
       ])
       setTimeout(() => {
-        setCompleted(false)
-        setPaymentOpen(false)
+        // setCompleted(false)
+        // setPaymentOpen(false)
         setCart([])
         setPaymentResult(null)
         setActiveQuote(null)
+        setOpticalBundle(null)
       }, 2500)
     } catch (error) {
       setPayError(
@@ -237,13 +288,82 @@ export default function POS() {
     }
   }
 
-  const payMethods: { id: PaymentMethod; label: string; icon: typeof CreditCard }[] =
-    [
-      { id: 'card', label: 'Visa/MC', icon: CreditCard },
-      { id: 'momo', label: 'MoMo Pay', icon: Banknote },
-      { id: 'cash', label: 'Cash', icon: Banknote },
-      { id: 'insurance', label: 'Insurance', icon: Shield },
-    ]
+  const payMethods: {
+    id: PaymentMethod
+    label: string
+    icon: typeof CreditCard
+  }[] = [
+    { id: 'cash', label: 'Cash', icon: Banknote },
+    { id: 'momo', label: 'MoMo Pay', icon: Banknote },
+    { id: 'card', label: 'Visa/MC', icon: CreditCard },
+    { id: 'insurance', label: 'Insurance', icon: Shield },
+  ]
+
+  const handleSavePaperPrescription = async (rx: PrescriptionFormValues) => {
+    if (!selectedCustomer) return
+
+    const created = await createPrescription({
+      data: {
+        customerId: selectedCustomer.id,
+        effectiveDate: new Date().toISOString(),
+        sourceType: 'PAPER',
+        leftEye: {
+          sph: rx.os_sph,
+          cyl: rx.os_cyl,
+          axis: rx.os_axis,
+          add: rx.os_add,
+          pd: rx.pd,
+        },
+        rightEye: {
+          sph: rx.od_sph,
+          cyl: rx.od_cyl,
+          axis: rx.od_axis,
+          add: rx.od_add,
+          pd: rx.pd,
+        },
+      },
+    })
+
+    await queryClient.invalidateQueries({
+      queryKey: ['pos-customer-detail', selectedCustomer.id],
+    })
+
+    return {
+      id: created.id,
+      version: created.version,
+      date: created.effectiveDate.toISOString(),
+      expiresAt: null,
+      sourceType: created.sourceType,
+      notes: created.notes,
+      od_sph: String((created.rightEye as Record<string, unknown>).sph ?? '—'),
+      od_cyl: String((created.rightEye as Record<string, unknown>).cyl ?? '—'),
+      od_axis: String((created.rightEye as Record<string, unknown>).axis ?? '—'),
+      od_add: String((created.rightEye as Record<string, unknown>).add ?? '—'),
+      os_sph: String((created.leftEye as Record<string, unknown>).sph ?? '—'),
+      os_cyl: String((created.leftEye as Record<string, unknown>).cyl ?? '—'),
+      os_axis: String((created.leftEye as Record<string, unknown>).axis ?? '—'),
+      os_add: String((created.leftEye as Record<string, unknown>).add ?? '—'),
+      pd: String((created.rightEye as Record<string, unknown>).pd ?? '—'),
+      attachment: null,
+    }
+  }
+
+  const handleCapturePd = async (od: string, os: string) => {
+    if (!selectedCustomer) return
+
+    const hasBilateral = od.trim() && os.trim()
+    await recordMeasurement({
+      data: {
+        customerId: selectedCustomer.id,
+        measurementType: hasBilateral ? 'MONO_PD' : 'PD',
+        values: hasBilateral ? { od: od.trim(), os: os.trim() } : { pd: (od.trim() || os.trim()) },
+      },
+    })
+
+    await queryClient.invalidateQueries({
+      queryKey: ['pos-customer-detail', selectedCustomer.id],
+    })
+  }
 
   return (
     <AppLayout title="Point of Sale" subtitle="Browse products and check out">
@@ -275,7 +395,11 @@ export default function POS() {
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {selectedCustomer
-                      ? '5% loyalty discount'
+                      ? opticalConfigRequired
+                        ? opticalBundleReady
+                          ? 'Optical bundle ready for checkout'
+                          : 'Optical bundle needs review'
+                        : 'Customer attached to this sale'
                       : 'No customer attached'}
                   </p>
                 </div>
@@ -474,14 +598,14 @@ export default function POS() {
                             </p>
                             {inCart && (
                               <Badge
-                                className="text-[10px] flex-shrink-0 px-1.5"
+                                className="text-[10px] flex-shrink-0 px-1.5 size-5 flex items-center justify-center"
                                 style={{
                                   background: '#2d8a9e',
                                   color: 'white',
                                   border: 'none',
                                 }}
                               >
-                                ✓ {inCart.qty}
+                                {inCart.qty}
                               </Badge>
                             )}
                           </div>
@@ -527,11 +651,11 @@ export default function POS() {
               })}
             </div>
           )}
-          {catalogData && !isPending ? (
+          {!isPending ? (
             <DataTablePagination
-              page={catalogData.page}
-              pageSize={catalogData.pageSize}
-              total={catalogData.total}
+              page={catalogData?.page ?? query.page}
+              pageSize={catalogData?.pageSize ?? query.pageSize}
+              total={catalogData?.total ?? 0}
               onPageChange={(page) => {
                 void navigate({
                   search: (previous) => ({
@@ -567,6 +691,16 @@ export default function POS() {
                 >
                   Proforma {activeQuote.orderNumber} ready to convert
                 </p>
+              )}
+              {opticalConfigRequired && (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Badge className="text-[10px] border-0" style={{ background: 'rgba(45,138,158,0.12)', color: '#1a4a6e' }}>
+                    {opticalCartItems.length} optical lines
+                  </Badge>
+                  <Badge className="text-[10px] border-0" style={{ background: opticalBundleReady ? 'rgba(34,197,94,0.12)' : 'rgba(245,158,11,0.14)', color: opticalBundleReady ? '#15803d' : '#b45309' }}>
+                    {opticalBundleReady ? 'Bundle ready' : 'Bundle incomplete'}
+                  </Badge>
+                </div>
               )}
             </CardHeader>
 
@@ -625,6 +759,45 @@ export default function POS() {
                   </div>
                 ))
               )}
+
+              {opticalConfigRequired && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-semibold text-slate-900">Optical Bundle</p>
+                      <p className="mt-0.5 text-[11px] text-slate-500">
+                        {opticalPrescriptionRequired
+                          ? opticalBundle?.prescriptionId
+                            ? 'Prescription attached'
+                            : 'Prescription required'
+                          : 'Prescription optional'}
+                        {' · '}
+                        {opticalMeasurementsRequired
+                          ? opticalBundle?.measurementIds.length
+                            ? `${opticalBundle.measurementIds.length} measurements linked`
+                            : 'Measurements required'
+                          : 'Measurements optional'}
+                      </p>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-8 text-xs"
+                      onClick={() => setOpticalConfiguratorOpen(true)}
+                      disabled={!selectedCustomer}
+                      style={opticalBundleReady
+                        ? { borderColor: '#16a34a', color: '#15803d' }
+                        : { borderColor: '#d97706', color: '#b45309' }
+                      }
+                    >
+                      {opticalBundleReady
+                        ? <><CheckCircle2 className="mr-1 h-3 w-3" /> Configured</>
+                        : <><AlertCircle className="mr-1 h-3 w-3" /> Configure</>
+                      }
+                    </Button>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="p-4 border-t border-border flex-shrink-0 space-y-2">
@@ -645,23 +818,25 @@ export default function POS() {
                     />
                   </span>
                 </div>
+                {discount > 0 ? (
+                  <div className="flex justify-between">
+                    <span className="text-xs" style={{ color: '#22c55e' }}>
+                      Discount
+                    </span>
+                    <span
+                      className="text-xs font-medium"
+                      style={{ color: '#22c55e' }}
+                    >
+                      <CurrencyAmount
+                        amount={discount}
+                        prefix="-"
+                        amountClassName="font-medium"
+                      />
+                    </span>
+                  </div>
+                ) : null}
                 <div className="flex justify-between">
-                  <span className="text-xs" style={{ color: '#22c55e' }}>
-                    Discount (5%)
-                  </span>
-                  <span
-                    className="text-xs font-medium"
-                    style={{ color: '#22c55e' }}
-                  >
-                    <CurrencyAmount
-                      amount={discount}
-                      prefix="-"
-                      amountClassName="font-medium"
-                    />
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground text-xs">VAT (18%)</span>
+                  <span className="text-muted-foreground text-xs">VAT Included (18%)</span>
                   <span className="font-medium text-xs">
                     <CurrencyAmount amount={vat} amountClassName="font-medium" />
                   </span>
@@ -692,7 +867,8 @@ export default function POS() {
                     cart.length === 0 ||
                     !selectedCustomer ||
                     quoteSaving ||
-                    !!activeQuote
+                    !!activeQuote ||
+                    !opticalBundleReady
                   }
                 >
                   {quoteSaving ? (
@@ -716,7 +892,7 @@ export default function POS() {
                     setPayError(null)
                     setPaymentOpen(true)
                   }}
-                  disabled={cart.length === 0 || !selectedCustomer}
+                  disabled={cart.length === 0 || !selectedCustomer || !opticalBundleReady}
                   style={{ background: '#1a4a6e', color: 'white' }}
                   title={!selectedCustomer ? 'Select a customer first' : undefined}
                 >
@@ -999,6 +1175,20 @@ export default function POS() {
       <CashDrawerModal
         open={cashDrawerOpen}
         onClose={() => setCashDrawerOpen(false)}
+      />
+      <OpticalConfiguratorModal
+        open={opticalConfiguratorOpen}
+        onClose={() => setOpticalConfiguratorOpen(false)}
+        opticalItems={opticalCartItems}
+        customerDetail={customerDetail ?? undefined}
+        measurements={customerDetail?.measurements ?? []}
+        requiresMeasurements={opticalMeasurementsRequired}
+        requiresPrescription={opticalPrescriptionRequired}
+        selectedBundle={opticalBundle}
+        saving={quoteSaving || processing}
+        onApply={setOpticalBundle}
+        onSavePaperPrescription={handleSavePaperPrescription}
+        onCapturePd={handleCapturePd}
       />
     </AppLayout>
   )

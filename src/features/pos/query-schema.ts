@@ -10,6 +10,7 @@ export const posCatalogQuerySchema = baseListQuerySchema.extend({
   availability: posAvailabilityFilterSchema.catch("all").default("all"),
   sortBy: posSortBySchema.catch("name").default("name"),
   sortDirection: z.enum(["asc", "desc"]).catch("asc").default("asc"),
+  customerId: z.string().optional(),
 });
 
 export type PosCatalogQuery = z.infer<typeof posCatalogQuerySchema>;

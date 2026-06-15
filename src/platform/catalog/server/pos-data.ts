@@ -9,8 +9,8 @@ import {
   includesSearchValue,
   normalizeSearchTerm,
   paginateArray,
-  type PaginatedListResult,
 } from '#/shared/lib/list-query'
+import type { PaginatedListResult } from '#/shared/lib/list-query'
 
 export interface PosProduct {
   id: string
@@ -18,7 +18,15 @@ export interface PosProduct {
   name: string
   category: string
   price: number
+  productType: 'STOCK' | 'SERVICE' | 'BUNDLE' | 'MADE_TO_ORDER'
   prescriptionPolicy: 'REQUIRED' | 'OPTIONAL' | 'NOT_APPLICABLE'
+  opticalMetadata: {
+    productFamily: string | null
+    isFrame: boolean
+    isLens: boolean
+    requiresMeasurements: boolean
+    configurableOptions: string[]
+  } | null
   inStock: number
   outOfStock: boolean
   imageUrl: string | null
@@ -58,7 +66,9 @@ export const listPosProducts = createServerFn({ method: 'GET' })
         sku: true,
         name: true,
         category: true,
+        type: true,
         metadata: true,
+        opticalMetadata: true,
         prescriptionPolicy: true,
         inventoryItems: scope.branchId
           ? { where: { branchId: scope.branchId }, select: { onHandQuantity: true } }
@@ -68,7 +78,14 @@ export const listPosProducts = createServerFn({ method: 'GET' })
 
     const rows = products.map((product) => {
       const metadata = (product.metadata ?? {}) as { price?: number; imageKey?: string }
-      const inStock = (product.inventoryItems || []).reduce(
+      const opticalMetadata = (product.opticalMetadata ?? {}) as {
+        productFamily?: string
+        isFrame?: boolean
+        isLens?: boolean
+        requiresMeasurements?: boolean
+        configurableOptions?: string[]
+      }
+      const inStock = product.inventoryItems.reduce(
         (sum: number, item: { onHandQuantity: number }) => sum + item.onHandQuantity,
         0,
       )
@@ -78,7 +95,17 @@ export const listPosProducts = createServerFn({ method: 'GET' })
         name: product.name,
         category: product.category,
         price: metadata.price ?? 0,
+        productType: product.type,
         prescriptionPolicy: product.prescriptionPolicy,
+        opticalMetadata: product.opticalMetadata
+          ? {
+              productFamily: opticalMetadata.productFamily ?? null,
+              isFrame: opticalMetadata.isFrame ?? false,
+              isLens: opticalMetadata.isLens ?? false,
+              requiresMeasurements: opticalMetadata.requiresMeasurements ?? false,
+              configurableOptions: opticalMetadata.configurableOptions ?? [],
+            }
+          : null,
         inStock,
         outOfStock: inStock <= 0,
         imageUrl: metadata.imageKey ? `/media/${metadata.imageKey}` : null,
@@ -153,4 +180,30 @@ export const searchPosCustomers = createServerFn({ method: 'GET' })
         tier: profile.tier ?? null,
       }
     })
+  })
+
+export const getPosCustomerById = createServerFn({ method: 'GET' })
+  .middleware([serverFunctionContextMiddleware])
+  .validator((input: unknown) => z.object({ id: z.string() }).parse(input))
+  .handler(async ({ context, data }): Promise<PosCustomer | null> => {
+    const scope = await resolveDataScope(context)
+    if (!scope) return null
+
+    const customer = await prisma.customer.findFirst({
+      where: { id: data.id, tenantId: scope.tenantId, deletedAt: null },
+      select: { id: true, code: true, firstName: true, lastName: true, phone: true, email: true, opticalProfile: true },
+    })
+
+    if (!customer) return null
+
+    const profile = (customer.opticalProfile ?? {}) as { tier?: string }
+    return {
+      id: customer.id,
+      code: customer.code,
+      name: `${customer.firstName} ${customer.lastName}`,
+      initials: `${customer.firstName.at(0) ?? ''}${customer.lastName.at(0) ?? ''}`.toUpperCase(),
+      phone: customer.phone,
+      email: customer.email,
+      tier: profile.tier ?? null,
+    }
   })

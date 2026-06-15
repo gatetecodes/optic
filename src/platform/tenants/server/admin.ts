@@ -795,7 +795,7 @@ export const acceptStaffInvitation = createServerFn({
       })
 
       return {
-        redirectTo: `/tenant/${invitation.tenant.slug}${invitation.branch?.id ? `?branch=${encodeURIComponent(invitation.branch.id)}` : ''}`,
+        redirectTo: '/dashboard',
       }
     } catch (error) {
       logServerError('staff.invite.accept.failed', error, {

@@ -11,21 +11,34 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { readFileAsDataUrl } from "@/features/inventory/lib/read-file-as-data-url";
 import { createProduct } from "#/platform/catalog/server/product-mutations";
 
-export function AddProductModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+type ProductType = "STOCK" | "MADE_TO_ORDER" | "SERVICE";
+
+const CATEGORIES = ["Frames", "Lenses", "Contact Lenses", "Accessories"];
+const PRODUCT_TYPES: { value: ProductType; label: string; description: string }[] = [
+  { value: "STOCK", label: "Stock", description: "Off-the-shelf item taken from inventory" },
+  { value: "MADE_TO_ORDER", label: "Made to Order", description: "Custom item sent to the lab for fabrication" },
+  { value: "SERVICE", label: "Service", description: "Labour or consultation — no inventory tracked" },
+];
+
+function defaultTypeForCategory(category: string): ProductType {
+  return category === "Lenses" ? "MADE_TO_ORDER" : "STOCK";
+}
+
+const EMPTY_FORM = {
+  name: "", sku: "", category: "Frames", productType: "STOCK" as ProductType,
+  brand: "", price: "", cost: "", qty: "", reorder: "",
+};
+
+export function AddProductModal({ open, onClose }: Readonly<{ open: boolean; onClose: () => void }>) {
   const queryClient = useQueryClient();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
-  const [form, setForm] = useState({
-    name: "",
-    sku: "",
-    category: "Frames",
-    brand: "",
-    price: "",
-    cost: "",
-    qty: "",
-    reorder: "",
-  });
+  const [form, setForm] = useState(EMPTY_FORM);
+
+  const handleCategoryChange = (value: string) => {
+    setForm((prev) => ({ ...prev, category: value, productType: defaultTypeForCategory(value) }));
+  };
 
   const onPickImage = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -38,6 +51,8 @@ export function AddProductModal({ open, onClose }: { open: boolean; onClose: () 
     try {
       await createProduct({ data: { ...form, imageDataUrl: imagePreview } });
       await queryClient.invalidateQueries({ queryKey: ["inventory"] });
+      setForm(EMPTY_FORM);
+      setImagePreview(null);
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not add product.");
@@ -58,9 +73,9 @@ export function AddProductModal({ open, onClose }: { open: boolean; onClose: () 
             <Label className="text-xs font-semibold">Product Image</Label>
             <label className="flex items-center gap-3 p-3 rounded-xl border border-dashed border-border cursor-pointer hover:bg-muted/40 transition-colors">
               {imagePreview ? (
-                <img src={imagePreview} alt="Preview" className="w-14 h-14 rounded-lg object-cover flex-shrink-0" />
+                <img src={imagePreview} alt="Preview" className="w-14 h-14 rounded-lg object-cover shrink-0" />
               ) : (
-                <div className="w-14 h-14 rounded-lg bg-muted flex items-center justify-center flex-shrink-0">
+                <div className="w-14 h-14 rounded-lg bg-muted flex items-center justify-center shrink-0">
                   <ImagePlus className="w-5 h-5 text-muted-foreground" />
                 </div>
               )}
@@ -86,11 +101,25 @@ export function AddProductModal({ open, onClose }: { open: boolean; onClose: () 
           </div>
           <div className="space-y-1">
             <Label className="text-xs font-semibold">Category</Label>
-            <Select value={form.category} onValueChange={(value) => setForm({ ...form, category: value })}>
+            <Select value={form.category} onValueChange={handleCategoryChange}>
               <SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger>
               <SelectContent>
-                {["Frames", "Lenses", "Contact Lenses", "Accessories"].map((category) => (
+                {CATEGORIES.map((category) => (
                   <SelectItem key={category} value={category} className="text-sm">{category}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs font-semibold">Product Type</Label>
+            <Select value={form.productType} onValueChange={(value) => setForm({ ...form, productType: value as ProductType })}>
+              <SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {PRODUCT_TYPES.map((pt) => (
+                  <SelectItem key={pt.value} value={pt.value} className="text-sm">
+                    <span>{pt.label}</span>
+                    <span className="ml-1 text-[10px] text-muted-foreground">{pt.description}</span>
+                  </SelectItem>
                 ))}
               </SelectContent>
             </Select>

@@ -40,7 +40,6 @@ export function NewPatientModal({ open, onClose }: { open: boolean; onClose: () 
           phone: form.phone,
           email: form.email,
           district: form.district,
-          nid: form.nid,
           tier: form.tier,
         },
       });
@@ -73,10 +72,6 @@ export function NewPatientModal({ open, onClose }: { open: boolean; onClose: () 
           <div className="space-y-1">
             <Label className="text-xs font-semibold">Date of Birth</Label>
             <DateOfBirthPicker className="w-full" value={form.dob} onChange={(value) => setForm({ ...form, dob: value })} />
-          </div>
-          <div className="space-y-1">
-            <Label className="text-xs font-semibold">National ID (NID)</Label>
-            <Input placeholder="1199080012345678" className="h-9 text-sm" value={form.nid} onChange={(event) => setForm({ ...form, nid: event.target.value })} />
           </div>
           <div className="space-y-1">
             <Label className="text-xs font-semibold">Phone</Label>

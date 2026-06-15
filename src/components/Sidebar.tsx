@@ -6,11 +6,13 @@ import {
   Package,
   ShoppingCart,
   FlaskConical,
+  CalendarClock,
   BarChart3,
   Globe,
   Building2,
   ChevronLeft,
   ChevronRight,
+  Eye,
   LogOut,
   X,
 } from 'lucide-react'
@@ -41,9 +43,11 @@ const OPS_NAV: NavItem[] = [
   { path: '/inventory', label: 'Inventory', icon: Package },
   { path: '/pos', label: 'Point of Sale', icon: ShoppingCart },
   { path: '/lab-tracker', label: 'Lab Tracker', icon: FlaskConical },
+  { path: '/appointments', label: 'Appointments', icon: CalendarClock },
 ]
 
 const MGMT_NAV: NavItem[] = [
+  { path: '/optical', label: 'Clinical Hub', icon: Eye, permission: 'tenant.manage' },
   { path: '/reports', label: 'Reports', icon: BarChart3, permission: 'reporting.view' },
 ]
 

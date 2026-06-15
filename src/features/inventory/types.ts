@@ -5,11 +5,12 @@ export interface InventoryItemView {
   name: string;
   sku: string;
   category: string;
+  productType: string;
   brand: string;
   qty: number;
   reorder: number;
   price: number | null;
-  cost: string;
+  cost: number | null;
   status: InventoryItemStatus;
   imageUrl: string | null;
   lastEditedAt: string;

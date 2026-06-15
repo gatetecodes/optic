@@ -1,21 +1,20 @@
 export type CheckoutPaymentMethod = 'cash' | 'card' | 'insurance' | 'momo'
 
-const DEFAULT_DISCOUNT_RATE = 0.05
 const DEFAULT_TAX_RATE = 0.18
 
 function roundCurrencyAmount(value: number) {
   return Math.round(Number.isFinite(value) ? value : 0)
 }
 
-export function calculateOrderAmounts(subtotal: number) {
-  const safeSubtotal = roundCurrencyAmount(subtotal)
-  const discount = roundCurrencyAmount(safeSubtotal * DEFAULT_DISCOUNT_RATE)
-  const taxableSubtotal = Math.max(0, safeSubtotal - discount)
-  const tax = roundCurrencyAmount(taxableSubtotal * DEFAULT_TAX_RATE)
-  const total = taxableSubtotal + tax
+export function calculateOrderAmounts(grossSubtotal: number) {
+  const safeTotal = Math.max(0, roundCurrencyAmount(grossSubtotal))
+  const discount = 0
+  const tax = roundCurrencyAmount(safeTotal * (DEFAULT_TAX_RATE / (1 + DEFAULT_TAX_RATE)))
+  const subtotal = Math.max(0, safeTotal - tax)
+  const total = safeTotal
 
   return {
-    subtotal: safeSubtotal,
+    subtotal,
     discount,
     tax,
     total,

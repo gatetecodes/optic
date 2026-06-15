@@ -19,7 +19,9 @@ export interface InventoryRow {
   name: string
   brand: string
   category: string
+  productType: string
   price: number | null
+  cost: number | null
   quantity: number
   reorderPoint: number | null
   status: StockStatus
@@ -49,7 +51,7 @@ export const listInventory = createServerFn({ method: 'GET' })
       summary: { totalSkus: 0, inStock: 0, lowStock: 0, outOfStock: 0 },
     }
     const scope = await resolveDataScope(context)
-    if (!scope || !scope.branchId) return empty
+    if (!scope?.branchId) return empty
 
     const products = await prisma.product.findMany({
       where: { tenantId: scope.tenantId, isActive: true },
@@ -59,6 +61,7 @@ export const listInventory = createServerFn({ method: 'GET' })
         sku: true,
         name: true,
         category: true,
+        type: true,
         updatedAt: true,
         metadata: true,
         inventoryItems: {
@@ -78,14 +81,16 @@ export const listInventory = createServerFn({ method: 'GET' })
       const lastEditedAt = inventoryUpdatedAt && inventoryUpdatedAt > product.updatedAt
         ? inventoryUpdatedAt
         : product.updatedAt
-      const metadata = (product.metadata ?? {}) as { price?: number; brand?: string; imageKey?: string }
+      const metadata = (product.metadata ?? {}) as { price?: number; cost?: number; brand?: string; imageKey?: string }
       return {
         id: product.id,
         sku: product.sku,
         name: product.name,
         brand: metadata.brand ?? product.name.split(' ')[0],
         category: product.category,
+        productType: product.type,
         price: metadata.price ?? null,
+        cost: metadata.cost ?? null,
         quantity: onHand,
         reorderPoint,
         status: stockStatus(onHand, reorderPoint),

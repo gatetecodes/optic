@@ -12,12 +12,12 @@ import {
 } from '#/platform/sales/lib/order-pricing'
 
 describe('order pricing helpers', () => {
-  it('calculates discount, tax, and total with rounded currency amounts', () => {
+  it('treats catalog prices as VAT-inclusive totals', () => {
     expect(calculateOrderAmounts(100_000)).toEqual({
-      subtotal: 100_000,
-      discount: 5_000,
-      tax: 17_100,
-      total: 112_100,
+      subtotal: 84_746,
+      discount: 0,
+      tax: 15_254,
+      total: 100_000,
     })
   })
 
@@ -25,17 +25,17 @@ describe('order pricing helpers', () => {
     expect(
       resolveCapturedAmount({
         paymentMethod: 'cash',
-        total: 112_100,
+        total: 100_000,
         cashReceived: 120_000,
       }),
-    ).toBe(112_100)
+    ).toBe(100_000)
   })
 
   it('supports partial insurance coverage', () => {
     expect(
       resolveCapturedAmount({
         paymentMethod: 'insurance',
-        total: 112_100,
+        total: 100_000,
         insuranceCovered: 40_000,
       }),
     ).toBe(40_000)
@@ -45,27 +45,27 @@ describe('order pricing helpers', () => {
     expect(
       resolveCapturedAmount({
         paymentMethod: 'card',
-        total: 112_100,
+        total: 100_000,
       }),
-    ).toBe(112_100)
+    ).toBe(100_000)
     expect(
       resolveCapturedAmount({
         paymentMethod: 'momo',
-        total: 112_100,
+        total: 100_000,
       }),
-    ).toBe(112_100)
+    ).toBe(100_000)
   })
 
   it('computes the outstanding balance after capture', () => {
-    expect(resolveOutstandingBalance(112_100, 40_000)).toBe(72_100)
+    expect(resolveOutstandingBalance(100_000, 40_000)).toBe(60_000)
   })
 
   it('caps a settlement at the current outstanding balance', () => {
-    expect(resolveSettlementAmount(72_100, 100_000)).toBe(72_100)
+    expect(resolveSettlementAmount(60_000, 100_000)).toBe(60_000)
   })
 
   it('computes the remaining refundable amount', () => {
-    expect(resolveRefundableAmount(112_100, 40_000)).toBe(72_100)
+    expect(resolveRefundableAmount(100_000, 40_000)).toBe(60_000)
   })
 
   it('moves made-to-order sales into fulfillment', () => {
