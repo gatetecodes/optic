@@ -1,4 +1,7 @@
-import { Prisma, type PaymentMethod, type ProductType } from '@prisma/client'
+import { randomUUID } from 'node:crypto'
+
+import { Prisma } from '@prisma/client'
+import type { PaymentMethod, ProductType } from '@prisma/client'
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 
@@ -15,8 +18,9 @@ import {
   resolveSalesOrderStatus,
   requiresElevatedRefundApproval,
   REFUND_APPROVAL_THRESHOLD,
-  type CheckoutPaymentMethod,
 } from '#/platform/sales/lib/order-pricing'
+import type { CheckoutPaymentMethod } from '#/platform/sales/lib/order-pricing'
+import { formatCurrency } from '#/shared/lib/formatting'
 
 const PAYMENT_METHOD: Record<CheckoutPaymentMethod, PaymentMethod> = {
   card: 'CARD',
@@ -33,6 +37,21 @@ const orderLineInput = z.object({
 const baseOrderInput = z.object({
   customerId: z.string().min(1),
   items: z.array(orderLineInput).min(1),
+  opticalBundle: z
+    .object({
+      lineGroupKey: z.string().optional(),
+      productIds: z.array(z.string()).min(1),
+      prescriptionId: z.string().optional().nullable(),
+      measurementIds: z.array(z.string()).default([]),
+      frameProductId: z.string().optional().nullable(),
+      lensProductId: z.string().optional().nullable(),
+      accessoryProductIds: z.array(z.string()).default([]),
+      frameDetails: z.record(z.string(), z.unknown()).optional().nullable(),
+      lensDetails: z.record(z.string(), z.unknown()).optional().nullable(),
+      fittingDetails: z.record(z.string(), z.unknown()).optional().nullable(),
+      complianceFlags: z.record(z.string(), z.unknown()).optional().nullable(),
+    })
+    .optional(),
 })
 
 const checkoutInput = baseOrderInput.extend({
@@ -68,6 +87,22 @@ interface PreparedOrderLine {
   requiresPrescription: boolean
   trackInventory: boolean
   productType: ProductType
+  lineGroupKey: string | null
+  prescriptionId: string | null
+}
+
+interface PreparedOpticalBundle {
+  lineGroupKey: string
+  productId: string
+  prescriptionId: string | null
+  measurementIds: string[]
+  frameProductId: string | null
+  lensProductId: string | null
+  accessoryProductIds: string[]
+  frameDetails: Record<string, unknown> | null
+  lensDetails: Record<string, unknown> | null
+  fittingDetails: Record<string, unknown> | null
+  complianceFlags: Record<string, unknown> | null
 }
 
 interface PreparedOrderPayload {
@@ -75,6 +110,52 @@ interface PreparedOrderPayload {
   lines: PreparedOrderLine[]
   amounts: ReturnType<typeof calculateOrderAmounts>
   containsMadeToOrder: boolean
+  opticalBundle: PreparedOpticalBundle | null
+}
+
+function isOpticalProduct(product: {
+  category: string
+  type: ProductType
+  prescriptionPolicy: 'REQUIRED' | 'OPTIONAL' | 'NOT_APPLICABLE'
+  metadata?: unknown
+}) {
+  return (
+    product.type === 'MADE_TO_ORDER' ||
+    product.prescriptionPolicy !== 'NOT_APPLICABLE' ||
+    product.category === 'Frames' ||
+    product.category === 'Lenses'
+  )
+}
+
+function requiresMeasurement(product: {
+  category: string
+  type: ProductType
+  opticalMetadata: Prisma.JsonValue | null
+}) {
+  const opticalMetadata = (product.opticalMetadata ?? {}) as {
+    requiresMeasurements?: boolean
+  }
+
+  return (
+    opticalMetadata.requiresMeasurements === true ||
+    product.type === 'MADE_TO_ORDER' ||
+    product.category === 'Lenses'
+  )
+}
+
+function extractMeasurementIds(fittingDetails: Prisma.JsonValue | null | undefined): string[] {
+  const details = (fittingDetails ?? {}) as { measurementIds?: unknown }
+  return Array.isArray(details.measurementIds)
+    ? details.measurementIds.filter((value): value is string => typeof value === 'string')
+    : []
+}
+
+function toNullableJson(
+  value: Record<string, unknown> | null | undefined,
+): Prisma.NullableJsonNullValueInput | Prisma.InputJsonValue | undefined {
+  if (value === undefined) return undefined
+  if (value === null) return Prisma.JsonNull
+  return value as Prisma.InputJsonValue
 }
 
 function consolidateItems(items: Array<{ productId: string; qty: number }>) {
@@ -127,10 +208,12 @@ async function prepareOrderPayload(
     select: {
       id: true,
       name: true,
+      category: true,
       type: true,
       trackInventory: true,
       prescriptionPolicy: true,
       metadata: true,
+      opticalMetadata: true,
       inventoryItems: {
         where: { tenantId: scope.tenantId, branchId: scope.branchId, locationCode: 'MAIN' },
         select: { onHandQuantity: true },
@@ -139,6 +222,9 @@ async function prepareOrderPayload(
   })
 
   const byId = new Map(products.map((product) => [product.id, product]))
+
+  const opticalBundle = input.opticalBundle
+  const opticalProductIds = new Set(opticalBundle?.productIds ?? [])
 
   const lines = items.map((item) => {
     const product = byId.get(item.productId)
@@ -162,8 +248,99 @@ async function prepareOrderPayload(
       requiresPrescription: product.prescriptionPolicy === 'REQUIRED',
       trackInventory: product.trackInventory,
       productType: product.type,
+      lineGroupKey: opticalProductIds.has(product.id) ? opticalBundle?.lineGroupKey ?? randomUUID() : null,
+      prescriptionId:
+        opticalProductIds.has(product.id) && product.prescriptionPolicy === 'REQUIRED'
+          ? opticalBundle?.prescriptionId ?? null
+          : null,
     } satisfies PreparedOrderLine
   })
+
+  const opticalProducts = products.filter(isOpticalProduct)
+  if (opticalProducts.length > 0 && !opticalBundle) {
+    throw new Error('Configure the optical bundle before saving or checking out.')
+  }
+
+  let preparedOpticalBundle: PreparedOpticalBundle | null = null
+
+  if (opticalBundle) {
+    for (const productId of opticalBundle.productIds) {
+      if (!items.some((item) => item.productId === productId)) {
+        throw new Error('Optical bundle items must be present in the cart.')
+      }
+    }
+
+    const bundleProducts = opticalBundle.productIds
+      .map((productId) => byId.get(productId))
+      .filter((product): product is NonNullable<typeof product> => Boolean(product))
+
+    if (bundleProducts.some((product) => product.prescriptionPolicy === 'REQUIRED') && !opticalBundle.prescriptionId) {
+      throw new Error('A prescription is required for this optical bundle.')
+    }
+
+    if (opticalBundle.prescriptionId) {
+      const prescription = await tx.opticalPrescription.findFirst({
+        where: {
+          id: opticalBundle.prescriptionId,
+          tenantId: scope.tenantId,
+          customerId: customer.id,
+        },
+        select: { id: true },
+      })
+
+      if (!prescription) {
+        throw new Error('Selected prescription is not available for this customer.')
+      }
+    }
+
+    if (bundleProducts.some(requiresMeasurement)) {
+      if (opticalBundle.measurementIds.length === 0) {
+        throw new Error('Capture or select measurements before continuing.')
+      }
+
+      const measurementCount = await tx.opticalMeasurement.count({
+        where: {
+          tenantId: scope.tenantId,
+          customerId: customer.id,
+          id: { in: opticalBundle.measurementIds },
+        },
+      })
+
+      if (measurementCount !== opticalBundle.measurementIds.length) {
+        throw new Error('One or more selected measurements are not valid for this customer.')
+      }
+    }
+
+    preparedOpticalBundle = {
+      lineGroupKey: opticalBundle.lineGroupKey ?? lines.find((line) => line.lineGroupKey)?.lineGroupKey ?? randomUUID(),
+      productId:
+        opticalBundle.lensProductId ??
+        opticalBundle.frameProductId ??
+        opticalBundle.productIds[0],
+      prescriptionId: opticalBundle.prescriptionId ?? null,
+      measurementIds: opticalBundle.measurementIds,
+      frameProductId: opticalBundle.frameProductId ?? null,
+      lensProductId: opticalBundle.lensProductId ?? null,
+      accessoryProductIds: opticalBundle.accessoryProductIds,
+      frameDetails: opticalBundle.frameDetails ?? null,
+      lensDetails: opticalBundle.lensDetails ?? null,
+      fittingDetails: {
+        ...(opticalBundle.fittingDetails ?? {}),
+        measurementIds: opticalBundle.measurementIds,
+      },
+      complianceFlags: {
+        prescriptionAttached: Boolean(opticalBundle.prescriptionId),
+        measurementsReady: opticalBundle.measurementIds.length > 0,
+        ...(opticalBundle.complianceFlags ?? {}),
+      },
+    }
+
+    for (const line of lines) {
+      if (!opticalProductIds.has(line.productId)) continue
+      line.lineGroupKey = preparedOpticalBundle.lineGroupKey
+      line.prescriptionId = line.requiresPrescription ? preparedOpticalBundle.prescriptionId : null
+    }
+  }
 
   const subtotal = lines.reduce((sum, line) => sum + line.totalAmount, 0)
 
@@ -172,6 +349,7 @@ async function prepareOrderPayload(
     lines,
     amounts: calculateOrderAmounts(subtotal),
     containsMadeToOrder: lines.some((line) => line.productType === 'MADE_TO_ORDER'),
+    opticalBundle: preparedOpticalBundle,
   }
 }
 
@@ -199,19 +377,44 @@ async function createQuoteRecord(
       depositAmount: 0,
       balanceAmount: payload.amounts.total,
       quotedAt: new Date(),
-      lines: {
-        create: payload.lines.map((line) => ({
-          tenantId: scope.tenantId,
-          productId: line.productId,
-          descriptionSnapshot: line.descriptionSnapshot,
-          quantity: line.quantity,
-          unitPrice: line.unitPrice,
-          totalAmount: line.totalAmount,
-          requiresPrescription: line.requiresPrescription,
-        })),
-      },
     },
     select: { id: true, orderNumber: true, totalAmount: true },
+  })
+
+  let opticalConfigId: string | null = null
+  if (payload.opticalBundle) {
+    const config = await tx.opticalOrderConfiguration.create({
+      data: {
+        tenantId: scope.tenantId,
+        productId: payload.opticalBundle.productId,
+        frameProductId: payload.opticalBundle.frameProductId,
+        lensProductId: payload.opticalBundle.lensProductId,
+        accessoryProductIds: payload.opticalBundle.accessoryProductIds,
+        configurationStatus: 'READY',
+        frameDetails: toNullableJson(payload.opticalBundle.frameDetails),
+        lensDetails: toNullableJson(payload.opticalBundle.lensDetails),
+        fittingDetails: toNullableJson(payload.opticalBundle.fittingDetails),
+        complianceFlags: toNullableJson(payload.opticalBundle.complianceFlags),
+      },
+      select: { id: true },
+    })
+    opticalConfigId = config.id
+  }
+
+  await tx.salesOrderLine.createMany({
+    data: payload.lines.map((line) => ({
+      tenantId: scope.tenantId,
+      orderId: order.id,
+      productId: line.productId,
+      descriptionSnapshot: line.descriptionSnapshot,
+      quantity: line.quantity,
+      unitPrice: line.unitPrice,
+      totalAmount: line.totalAmount,
+      requiresPrescription: line.requiresPrescription,
+      prescriptionId: line.prescriptionId,
+      lineGroupKey: line.lineGroupKey,
+      opticalConfigId: line.lineGroupKey ? opticalConfigId : null,
+    })),
   })
 
   await tx.auditEvent.create({
@@ -310,6 +513,7 @@ async function applyConfirmedOrderSideEffects(
 
   await appendPaymentCapturedAudit(tx, input)
   await recordOrderDocuments(tx, input)
+  await ensureLabWorkOrderForConfirmedOrder(tx, input)
 }
 
 const SEVEN_YEARS_MS = 1000 * 60 * 60 * 24 * 365 * 7
@@ -362,6 +566,65 @@ async function recordOrderDocuments(
       },
     })
   }
+}
+
+async function ensureLabWorkOrderForConfirmedOrder(
+  tx: TxClient,
+  input: {
+    orderId: string
+    tenantId: string
+    branchId: string
+    status: 'CONFIRMED' | 'IN_FULFILLMENT'
+    lines: PreparedOrderLine[]
+    actorId: string | undefined
+  },
+) {
+  if (input.status !== 'IN_FULFILLMENT') {
+    return
+  }
+
+  const madeToOrderLines = input.lines.filter((line) => line.productType === 'MADE_TO_ORDER')
+  if (madeToOrderLines.length === 0) {
+    return
+  }
+
+  const existing = await tx.labWorkOrder.findFirst({
+    where: {
+      tenantId: input.tenantId,
+      salesOrderId: input.orderId,
+      parentLabWorkOrderId: null,
+      isRemake: false,
+    },
+    select: { id: true },
+  })
+
+  if (existing) {
+    return
+  }
+
+  const dueAt = new Date(Date.now() + 1000 * 60 * 60 * 24 * 3)
+  const itemSummary = madeToOrderLines.map((line) => ({
+    productId: line.productId,
+    description: line.descriptionSnapshot,
+    quantity: line.quantity,
+  }))
+
+  await tx.labWorkOrder.create({
+    data: {
+      tenantId: input.tenantId,
+      branchId: input.branchId,
+      salesOrderId: input.orderId,
+      createdById: input.actorId ?? null,
+      dueAt,
+      status: 'AWAITING_STOCK',
+      metadata: {
+        frame: itemSummary[0]?.description ?? 'Custom optical bundle',
+        lensType: itemSummary.slice(1).map((item) => item.description).join(', ') || itemSummary[0]?.description || 'Made-to-order',
+        lineItems: itemSummary,
+        vendorMode: 'IN_HOUSE',
+      },
+    },
+  })
 }
 
 async function createCapturedPaymentRecord(
@@ -444,7 +707,7 @@ async function appendPaymentCapturedAudit(
 function requireScopedBranch(
   scope: { tenantId: string; branchId: string | null },
 ): { tenantId: string; branchId: string } {
-  if (!scope?.branchId) {
+  if (!scope.branchId) {
     throw new Error('A branch context is required to check out.')
   }
 
@@ -496,6 +759,20 @@ export const confirmOrder = createServerFn({ method: 'POST' })
             select: {
               productId: true,
               quantity: true,
+              lineGroupKey: true,
+              prescriptionId: true,
+              opticalConfigId: true,
+              opticalConfiguration: {
+                select: {
+                  frameProductId: true,
+                  lensProductId: true,
+                  accessoryProductIds: true,
+                  frameDetails: true,
+                  lensDetails: true,
+                  fittingDetails: true,
+                  complianceFlags: true,
+                },
+              },
             },
           },
         },
@@ -517,6 +794,38 @@ export const confirmOrder = createServerFn({ method: 'POST' })
             productId: line.productId,
             qty: line.quantity,
           })),
+          opticalBundle: order.lines.find((line) => line.lineGroupKey)
+            ? {
+                lineGroupKey: order.lines.find((line) => line.lineGroupKey)?.lineGroupKey ?? undefined,
+                productIds: order.lines
+                  .filter((line) => line.lineGroupKey)
+                  .map((line) => line.productId),
+                prescriptionId:
+                  order.lines.find((line) => line.prescriptionId)?.prescriptionId ?? null,
+                measurementIds: extractMeasurementIds(
+                  order.lines.find((line) => line.opticalConfiguration)?.opticalConfiguration?.fittingDetails,
+                ),
+                frameProductId:
+                  order.lines.find((line) => line.opticalConfiguration)?.opticalConfiguration?.frameProductId ?? null,
+                lensProductId:
+                  order.lines.find((line) => line.opticalConfiguration)?.opticalConfiguration?.lensProductId ?? null,
+                accessoryProductIds:
+                  ((order.lines.find((line) => line.opticalConfiguration)?.opticalConfiguration?.accessoryProductIds ??
+                    []) as string[]),
+                frameDetails:
+                  ((order.lines.find((line) => line.opticalConfiguration)?.opticalConfiguration?.frameDetails ??
+                    null) as Record<string, unknown> | null),
+                lensDetails:
+                  ((order.lines.find((line) => line.opticalConfiguration)?.opticalConfiguration?.lensDetails ??
+                    null) as Record<string, unknown> | null),
+                fittingDetails:
+                  ((order.lines.find((line) => line.opticalConfiguration)?.opticalConfiguration?.fittingDetails ??
+                    null) as Record<string, unknown> | null),
+                complianceFlags:
+                  ((order.lines.find((line) => line.opticalConfiguration)?.opticalConfiguration?.complianceFlags ??
+                    null) as Record<string, unknown> | null),
+              }
+            : undefined,
         },
         scope,
       )
@@ -639,19 +948,44 @@ export const createSale = createServerFn({ method: 'POST' })
           depositAmount: capturedAmount,
           balanceAmount,
           confirmedAt: new Date(),
-          lines: {
-            create: payload.lines.map((line) => ({
-              tenantId: scope.tenantId,
-              productId: line.productId,
-              descriptionSnapshot: line.descriptionSnapshot,
-              quantity: line.quantity,
-              unitPrice: line.unitPrice,
-              totalAmount: line.totalAmount,
-              requiresPrescription: line.requiresPrescription,
-            })),
-          },
         },
         select: { id: true, orderNumber: true },
+      })
+
+      let opticalConfigId: string | null = null
+      if (payload.opticalBundle) {
+        const config = await tx.opticalOrderConfiguration.create({
+          data: {
+            tenantId: scope.tenantId,
+            productId: payload.opticalBundle.productId,
+            frameProductId: payload.opticalBundle.frameProductId,
+            lensProductId: payload.opticalBundle.lensProductId,
+            accessoryProductIds: payload.opticalBundle.accessoryProductIds,
+            configurationStatus: 'READY',
+            frameDetails: toNullableJson(payload.opticalBundle.frameDetails),
+            lensDetails: toNullableJson(payload.opticalBundle.lensDetails),
+            fittingDetails: toNullableJson(payload.opticalBundle.fittingDetails),
+            complianceFlags: toNullableJson(payload.opticalBundle.complianceFlags),
+          },
+          select: { id: true },
+        })
+        opticalConfigId = config.id
+      }
+
+      await tx.salesOrderLine.createMany({
+        data: payload.lines.map((line) => ({
+          tenantId: scope.tenantId,
+          orderId: order.id,
+          productId: line.productId,
+          descriptionSnapshot: line.descriptionSnapshot,
+          quantity: line.quantity,
+          unitPrice: line.unitPrice,
+          totalAmount: line.totalAmount,
+          requiresPrescription: line.requiresPrescription,
+          prescriptionId: line.prescriptionId,
+          lineGroupKey: line.lineGroupKey,
+          opticalConfigId: line.lineGroupKey ? opticalConfigId : null,
+        })),
       })
 
       await applyConfirmedOrderSideEffects(tx, {
@@ -827,7 +1161,7 @@ export const refundOrder = createServerFn({ method: 'POST' })
         !authorized.permissions.has('tenant.manage')
       ) {
         throw new Error(
-          `Refunds over RWF ${REFUND_APPROVAL_THRESHOLD.toLocaleString()} require a tenant administrator's approval.`,
+          `Refunds over ${formatCurrency(REFUND_APPROVAL_THRESHOLD, 'RWF')} require a tenant administrator's approval.`,
         )
       }
 

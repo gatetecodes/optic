@@ -1,159 +1,220 @@
 import { createFileRoute, Link, redirect } from '@tanstack/react-router'
+import { GitBranch, Users } from 'lucide-react'
 
+import AppLayout from '@/components/AppLayout'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Separator } from '@/components/ui/separator'
 import { loadPlatformTenantOverview } from '#/platform/tenants/server/admin'
 
 export const Route = createFileRoute('/platform/tenants/$tenantSlug')({
   loader: async ({ params }) => {
     try {
       return await loadPlatformTenantOverview({
-        data: {
-          tenantSlug: params.tenantSlug,
-        },
+        data: { tenantSlug: params.tenantSlug },
       })
     } catch (error) {
       if (error instanceof Error && error.message.includes('required')) {
         throw redirect({ to: '/login' })
       }
-
       throw error
     }
   },
   component: PlatformTenantDetailPage,
 })
 
+const STATUS_VARIANT: Record<string, 'default' | 'secondary' | 'destructive' | 'outline'> = {
+  ACTIVE: 'default',
+  SUSPENDED: 'secondary',
+  ARCHIVED: 'outline',
+}
+
+function StatCard({
+  label,
+  value,
+  sub,
+  icon: Icon,
+}: Readonly<{
+  label: string
+  value: string | number
+  sub: string
+  icon: typeof GitBranch
+}>) {
+  return (
+    <Card className="shadow-sm">
+      <CardContent className="p-4">
+        <div className="flex items-center gap-2 mb-1">
+          <Icon className="h-3.5 w-3.5 text-muted-foreground" />
+          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{label}</p>
+        </div>
+        <p className="text-2xl font-bold text-foreground" style={{ fontFamily: 'Sora, sans-serif' }}>
+          {value}
+        </p>
+        <p className="mt-0.5 text-xs text-muted-foreground">{sub}</p>
+      </CardContent>
+    </Card>
+  )
+}
+
 function PlatformTenantDetailPage() {
-  const data = Route.useLoaderData()
-  const { tenant, viewer } = data
+  const { tenant, viewer } = Route.useLoaderData()
 
   return (
-    <div className="space-y-6">
-      <section className="rounded-[2rem] border border-slate-950/8 bg-white/90 p-6 sm:p-8">
-        <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.3em] text-emerald-700/70">Platform admin</p>
-            <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">{tenant.name}</h2>
-            <p className="mt-3 max-w-3xl text-sm leading-7 text-slate-700">
-              Platform-side tenant status, branch footprint, staff access summary, and invitation visibility without
-              leaving the governance route tree.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-3">
-            <Link to="/platform" className="action-link">
-              Back to tenants
-            </Link>
-            <Link to="/tenant/$tenantSlug" params={{ tenantSlug: tenant.slug }} className="action-link">
+    <AppLayout
+      title={tenant.name}
+      subtitle={`Platform admin · reviewed by ${viewer.displayName}`}
+    >
+      {/* Action bar */}
+      <div className="mb-5 flex flex-wrap items-center gap-2">
+        <Badge variant={STATUS_VARIANT[tenant.status] ?? 'outline'}>
+          {tenant.status}
+        </Badge>
+        <span className="font-mono text-xs text-muted-foreground">/{tenant.slug}</span>
+        <div className="ml-auto flex gap-2">
+          <Button variant="outline" size="sm" asChild>
+            <Link to="/platform">Back to tenants</Link>
+          </Button>
+          <Button size="sm" style={{ background: '#2d8a9e', color: 'white' }} asChild>
+            <Link to="/tenant/$tenantSlug" params={{ tenantSlug: tenant.slug }}>
               Open tenant admin
             </Link>
-          </div>
-        </div>
-      </section>
-
-      <div className="grid gap-5 md:grid-cols-4">
-        <div className="rounded-[1.6rem] border border-slate-950/8 bg-white/85 p-5">
-          <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-500">Status</p>
-          <p className="mt-3 text-2xl font-semibold text-slate-950">{tenant.status}</p>
-          <p className="mt-2 text-sm text-slate-700">Slug /tenant/{tenant.slug}</p>
-        </div>
-        <div className="rounded-[1.6rem] border border-slate-950/8 bg-white/85 p-5">
-          <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-500">Branches</p>
-          <p className="mt-3 text-2xl font-semibold text-slate-950">{tenant.branches.length}</p>
-          <p className="mt-2 text-sm text-slate-700">Active operating locations</p>
-        </div>
-        <div className="rounded-[1.6rem] border border-slate-950/8 bg-white/85 p-5">
-          <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-500">Staff</p>
-          <p className="mt-3 text-2xl font-semibold text-slate-950">{tenant.memberships.length}</p>
-          <p className="mt-2 text-sm text-slate-700">Membership records across statuses</p>
-        </div>
-        <div className="rounded-[1.6rem] border border-slate-950/8 bg-white/85 p-5">
-          <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-500">Invitations</p>
-          <p className="mt-3 text-2xl font-semibold text-slate-950">{tenant.invitations.length}</p>
-          <p className="mt-2 text-sm text-slate-700">Pending and historical invite records</p>
+          </Button>
         </div>
       </div>
 
-      <div className="grid gap-5 xl:grid-cols-[0.8fr_1.2fr]">
-        <section className="rounded-[2rem] border border-slate-950/8 bg-white/85 p-6">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <p className="text-sm font-semibold text-slate-950">Tenant profile</p>
-              <p className="mt-1 text-sm text-slate-600">{viewer.displayName} reviewing platform-governed metadata.</p>
+      {/* KPI row */}
+      <div className="mb-5 grid grid-cols-2 gap-4 md:grid-cols-4">
+        <StatCard label="Status" value={tenant.status} sub={`Slug /${tenant.slug}`} icon={GitBranch} />
+        <StatCard label="Branches" value={tenant.branches.length} sub="Active locations" icon={GitBranch} />
+        <StatCard label="Staff" value={tenant.memberships.length} sub="All membership records" icon={Users} />
+        <StatCard label="Invitations" value={tenant.invitations.length} sub="Pending and historical" icon={Users} />
+      </div>
+
+      <div className="grid gap-4 xl:grid-cols-[0.8fr_1.2fr]">
+        {/* Tenant profile */}
+        <Card className="shadow-sm">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-semibold" style={{ fontFamily: 'Sora, sans-serif' }}>
+              Tenant Profile
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3 pt-0">
+            <div className="rounded-lg border border-border bg-muted/30 p-3">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Timezone</p>
+              <p className="mt-1 text-sm font-semibold text-foreground">{tenant.timezone}</p>
             </div>
-          </div>
-          <div className="mt-4 grid gap-3 text-sm text-slate-700">
-            <div className="rounded-[1.25rem] border border-slate-950/8 bg-slate-50/90 p-4">
-              <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-500">Timezone</p>
-              <p className="mt-2 font-semibold text-slate-950">{tenant.timezone}</p>
+            <div className="rounded-lg border border-border bg-muted/30 p-3">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Currency</p>
+              <p className="mt-1 text-sm font-semibold text-foreground">{tenant.defaultCurrency}</p>
             </div>
-            <div className="rounded-[1.25rem] border border-slate-950/8 bg-slate-50/90 p-4">
-              <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-500">Currency</p>
-              <p className="mt-2 font-semibold text-slate-950">{tenant.defaultCurrency}</p>
-            </div>
-            <div className="rounded-[1.25rem] border border-slate-950/8 bg-slate-50/90 p-4">
-              <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-500">Verticals</p>
-              <div className="mt-3 flex flex-wrap gap-2">
+            <div className="rounded-lg border border-border bg-muted/30 p-3">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Verticals</p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
                 {tenant.verticals.map((vertical) => (
-                  <span key={vertical} className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-slate-700">
+                  <Badge key={vertical} variant="secondary" className="text-xs">
                     {vertical}
-                  </span>
+                  </Badge>
                 ))}
               </div>
             </div>
-          </div>
-        </section>
+          </CardContent>
+        </Card>
 
-        <section className="rounded-[2rem] border border-slate-950/8 bg-white/85 p-6">
-          <p className="text-sm font-semibold text-slate-950">Branch footprint</p>
-          <div className="mt-4 grid gap-3 md:grid-cols-2">
-            {tenant.branches.map((branch) => (
-              <div key={branch.id} className="rounded-[1.25rem] border border-slate-950/8 bg-slate-50/90 p-4">
-                <p className="font-semibold text-slate-950">{branch.name}</p>
-                <p className="mt-1 text-sm text-slate-600">
-                  {branch.code} · {branch.city ?? 'No city set'} · {branch.isActive ? 'Active' : 'Inactive'}
-                </p>
-                <p className="mt-2 text-xs text-slate-500">{branch.email ?? branch.phone ?? 'No contact details recorded'}</p>
-              </div>
-            ))}
-          </div>
-        </section>
+        {/* Branch footprint */}
+        <Card className="shadow-sm">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-semibold" style={{ fontFamily: 'Sora, sans-serif' }}>
+              Branch Footprint
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="pt-0">
+            <div className="grid gap-3 md:grid-cols-2">
+              {tenant.branches.map((branch) => (
+                <div key={branch.id} className="rounded-lg border border-border p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-semibold text-foreground truncate">{branch.name}</p>
+                    <Badge variant={branch.isActive ? 'default' : 'secondary'} className="text-[10px] shrink-0">
+                      {branch.isActive ? 'Active' : 'Inactive'}
+                    </Badge>
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {branch.code} · {branch.city ?? 'No city set'}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                    {branch.email ?? branch.phone ?? 'No contact details'}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
       </div>
 
-      <div className="grid gap-5 xl:grid-cols-[1.05fr_0.95fr]">
-        <section className="rounded-[2rem] border border-slate-950/8 bg-white/85 p-6">
-          <p className="text-sm font-semibold text-slate-950">Staff memberships</p>
-          <div className="mt-4 space-y-3">
-            {tenant.memberships.map((membership) => (
-              <div key={membership.id} className="rounded-[1.25rem] border border-slate-950/8 bg-slate-50/90 p-4">
-                <p className="font-semibold text-slate-950">{membership.user.displayName}</p>
-                <p className="mt-1 text-sm text-slate-600">
-                  {membership.user.email} · {membership.role.label} · {membership.status}
-                </p>
-                <p className="mt-2 text-xs text-slate-500">{membership.branch?.name ?? 'Tenant-wide membership'}</p>
+      <div className="mt-4 grid gap-4 xl:grid-cols-[1.05fr_0.95fr]">
+        {/* Staff memberships */}
+        <Card className="shadow-sm">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-semibold" style={{ fontFamily: 'Sora, sans-serif' }}>
+              Staff Memberships
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 pt-0">
+            {tenant.memberships.map((membership, index) => (
+              <div key={membership.id}>
+                {index > 0 ? <Separator className="mb-2" /> : null}
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-foreground truncate">
+                      {membership.user.displayName}
+                    </p>
+                    <p className="text-xs text-muted-foreground truncate">{membership.user.email}</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      {membership.branch?.name ?? 'Tenant-wide'}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 flex-col items-end gap-1">
+                    <Badge variant="outline" className="text-[10px]">{membership.role.label}</Badge>
+                    <Badge variant="secondary" className="text-[10px]">{membership.status}</Badge>
+                  </div>
+                </div>
               </div>
             ))}
-          </div>
-        </section>
+          </CardContent>
+        </Card>
 
-        <section className="rounded-[2rem] border border-slate-950/8 bg-white/85 p-6">
-          <p className="text-sm font-semibold text-slate-950">Invitations</p>
-          <div className="mt-4 space-y-3">
+        {/* Invitations */}
+        <Card className="shadow-sm">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-semibold" style={{ fontFamily: 'Sora, sans-serif' }}>
+              Invitations
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 pt-0">
             {tenant.invitations.length === 0 ? (
-              <div className="rounded-[1.25rem] border border-slate-950/8 bg-slate-50/90 p-4 text-sm text-slate-600">
-                No invitation records yet.
-              </div>
+              <p className="py-4 text-center text-xs text-muted-foreground">No invitation records yet.</p>
             ) : (
-              tenant.invitations.map((invitation) => (
-                <div key={invitation.id} className="rounded-[1.25rem] border border-slate-950/8 bg-slate-50/90 p-4">
-                  <p className="font-semibold text-slate-950">{invitation.email}</p>
-                  <p className="mt-1 text-sm text-slate-600">
-                    {invitation.role.label} · {invitation.status}
-                  </p>
-                  <p className="mt-2 text-xs text-slate-500">{invitation.branch?.name ?? 'Tenant-wide invite'}</p>
+              tenant.invitations.map((invitation, index) => (
+                <div key={invitation.id}>
+                  {index > 0 ? <Separator className="mb-2" /> : null}
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-foreground truncate">{invitation.email}</p>
+                      <p className="text-[11px] text-muted-foreground">
+                        {invitation.branch?.name ?? 'Tenant-wide invite'}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 flex-col items-end gap-1">
+                      <Badge variant="outline" className="text-[10px]">{invitation.role.label}</Badge>
+                      <Badge variant="secondary" className="text-[10px]">{invitation.status}</Badge>
+                    </div>
+                  </div>
                 </div>
               ))
             )}
-          </div>
-        </section>
+          </CardContent>
+        </Card>
       </div>
-    </div>
+    </AppLayout>
   )
 }

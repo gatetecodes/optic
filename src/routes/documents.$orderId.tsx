@@ -1,6 +1,7 @@
 import { createFileRoute, notFound } from '@tanstack/react-router'
 import { Printer } from 'lucide-react'
 
+import { CurrencyAmount } from '@/components/ui/currency-amount'
 import { requireUser } from '#/platform/auth/require-auth'
 import { getOrderDocument } from '#/platform/sales/server/order-documents'
 import type { OrderDocument } from '#/platform/sales/server/order-documents'
@@ -31,10 +32,6 @@ const PAYMENT_LABEL: Record<string, string> = {
   MOBILE_MONEY: 'Mobile Money',
   BANK_TRANSFER: 'Bank Transfer / Insurance',
   STORE_CREDIT: 'Store Credit',
-}
-
-function money(amount: number, currency: string) {
-  return `${currency} ${amount.toLocaleString()}`
 }
 
 function formatDateTime(iso: string | null) {
@@ -122,28 +119,32 @@ function DocumentPage() {
               <tr key={i} className="border-b border-border">
                 <td className="py-2 text-foreground">{line.description}</td>
                 <td className="py-2 text-center text-muted-foreground">{line.quantity}</td>
-                <td className="py-2 text-right text-muted-foreground">{money(line.unitPrice, doc.currencyCode)}</td>
-                <td className="py-2 text-right font-medium text-foreground">{money(line.totalAmount, doc.currencyCode)}</td>
+                <td className="py-2 text-right text-muted-foreground">
+                  <CurrencyAmount amount={line.unitPrice} currency={doc.currencyCode} />
+                </td>
+                <td className="py-2 text-right font-medium text-foreground">
+                  <CurrencyAmount amount={line.totalAmount} currency={doc.currencyCode} amountClassName="font-medium" />
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
 
         <div className="ml-auto w-full max-w-xs space-y-1.5 text-sm">
-          <div className="flex justify-between"><span className="text-muted-foreground">Subtotal</span><span>{money(doc.subtotal, doc.currencyCode)}</span></div>
+          <div className="flex justify-between"><span className="text-muted-foreground">Subtotal</span><span><CurrencyAmount amount={doc.subtotal} currency={doc.currencyCode} /></span></div>
           {doc.discount > 0 && (
             <div className="flex justify-between" style={{ color: '#16a34a' }}>
-              <span>Discount</span><span>-{money(doc.discount, doc.currencyCode)}</span>
+              <span>Discount</span><span><CurrencyAmount amount={doc.discount} currency={doc.currencyCode} prefix="-" /></span>
             </div>
           )}
-          <div className="flex justify-between"><span className="text-muted-foreground">VAT</span><span>{money(doc.tax, doc.currencyCode)}</span></div>
+          <div className="flex justify-between"><span className="text-muted-foreground">VAT</span><span><CurrencyAmount amount={doc.tax} currency={doc.currencyCode} /></span></div>
           <div className="flex justify-between pt-1.5 border-t border-border font-bold text-base" style={{ color: '#0c2340' }}>
-            <span>Total</span><span>{money(doc.total, doc.currencyCode)}</span>
+            <span>Total</span><span><CurrencyAmount amount={doc.total} currency={doc.currencyCode} amountClassName="font-bold" /></span>
           </div>
-          <div className="flex justify-between text-xs pt-1"><span className="text-muted-foreground">Paid</span><span>{money(doc.deposit, doc.currencyCode)}</span></div>
+          <div className="flex justify-between text-xs pt-1"><span className="text-muted-foreground">Paid</span><span><CurrencyAmount amount={doc.deposit} currency={doc.currencyCode} /></span></div>
           {doc.balance > 0 && (
             <div className="flex justify-between text-sm font-semibold" style={{ color: '#d97706' }}>
-              <span>Balance due</span><span>{money(doc.balance, doc.currencyCode)}</span>
+              <span>Balance due</span><span><CurrencyAmount amount={doc.balance} currency={doc.currencyCode} amountClassName="font-semibold" /></span>
             </div>
           )}
         </div>
@@ -154,7 +155,7 @@ function DocumentPage() {
             {doc.payments.map((payment, i) => (
               <div key={i} className="flex justify-between text-xs text-muted-foreground">
                 <span>{PAYMENT_LABEL[payment.method] ?? payment.method} · {formatDateTime(payment.capturedAt)}</span>
-                <span>{money(payment.amount, doc.currencyCode)}</span>
+                <span><CurrencyAmount amount={payment.amount} currency={doc.currencyCode} /></span>
               </div>
             ))}
           </div>

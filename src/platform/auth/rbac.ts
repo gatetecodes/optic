@@ -168,14 +168,14 @@ export async function ensureTenantAdminRole(
       },
     },
     update: {
-      label: 'Tenant Admin',
+      label: 'Store Admin',
       description: 'Owns branch administration, staff invitations, and tenant setup.',
     },
     create: {
       tenantId,
       scopeType: ScopeType.TENANT,
       key: 'tenant-admin',
-      label: 'Tenant Admin',
+      label: 'Store Admin',
       description: 'Owns branch administration, staff invitations, and tenant setup.',
     },
   })

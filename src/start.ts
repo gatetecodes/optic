@@ -1,4 +1,4 @@
-import { createMiddleware, createStart } from '@tanstack/react-start'
+import { createCsrfMiddleware, createMiddleware, createStart } from '@tanstack/react-start'
 
 import { logger } from '#/infrastructure/observability/logger'
 import { getCorrelationId } from '#/platform/core/correlation-id'
@@ -16,6 +16,10 @@ const requestLogger = createMiddleware().server(async ({ next, request }) => {
   return next()
 })
 
+const csrfMiddleware = createCsrfMiddleware({
+  filter: (ctx) => ctx.handlerType === 'serverFn',
+})
+
 export const startInstance = createStart(() => ({
-  requestMiddleware: [requestLogger],
+  requestMiddleware: [csrfMiddleware, requestLogger],
 }))

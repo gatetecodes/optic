@@ -19,10 +19,41 @@ function typeForCategory(category: string): ProductType {
   return 'STOCK'
 }
 
+function skuSeedFromName(name: string): string {
+  const seed = name
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .replace(/-{2,}/g, '-')
+    .slice(0, 24)
+
+  return seed || 'PRODUCT'
+}
+
+async function nextGeneratedSku(tenantId: string, name: string): Promise<string> {
+  const seed = skuSeedFromName(name)
+
+  for (let attempt = 0; attempt < 500; attempt += 1) {
+    const candidate = attempt === 0 ? seed : `${seed}-${attempt + 1}`
+    const exists = await prisma.product.findFirst({
+      where: { tenantId, sku: candidate },
+      select: { id: true },
+    })
+
+    if (!exists) return candidate
+  }
+
+  throw new Error('Could not generate a unique SKU for this product.')
+}
+
+const PRODUCT_TYPES = ['STOCK', 'MADE_TO_ORDER', 'SERVICE'] as const
+
 const createInput = z.object({
   name: z.string().trim().min(1),
-  sku: z.string().trim().min(1),
+  sku: z.string().trim().optional().default(''),
   category: z.string().trim().min(1),
+  productType: z.enum(PRODUCT_TYPES).optional(),
   brand: z.string().trim().optional(),
   price: z.string().optional(),
   cost: z.string().optional(),
@@ -42,14 +73,15 @@ export const createProduct = createServerFn({ method: 'POST' })
     const price = parseMoney(data.price)
     const qty = Math.trunc(parseMoney(data.qty))
     const reorder = Math.trunc(parseMoney(data.reorder))
+    const sku = data.sku || await nextGeneratedSku(scope.tenantId, data.name)
 
     const product = await prisma.product.create({
       data: {
         tenantId: scope.tenantId,
-        sku: data.sku,
+        sku,
         name: data.name,
         category: data.category,
-        type: typeForCategory(data.category),
+        type: data.productType ?? typeForCategory(data.category),
         isActive: true,
         metadata: { price, brand: data.brand ?? null, cost: parseMoney(data.cost), imageKey },
         inventoryItems: {
@@ -71,7 +103,9 @@ export const createProduct = createServerFn({ method: 'POST' })
 const updateInput = z.object({
   id: z.string(),
   name: z.string().trim().min(1),
-  sku: z.string().trim().min(1),
+  sku: z.string().trim().optional().default(''),
+  category: z.string().trim().optional(),
+  productType: z.enum(PRODUCT_TYPES).optional(),
   brand: z.string().trim().optional(),
   price: z.string().optional(),
   cost: z.string().optional(),
@@ -89,18 +123,21 @@ export const updateProduct = createServerFn({ method: 'POST' })
 
     const existing = await prisma.product.findFirst({
       where: { id: data.id, tenantId: scope.tenantId },
-      select: { metadata: true },
+      select: { metadata: true, sku: true },
     })
     if (!existing) throw new Error('Product not found.')
 
     const prevMeta = (existing.metadata ?? {}) as Record<string, unknown>
     const imageKey = (await uploadDataUrlImage('products', data.imageDataUrl)) ?? (prevMeta.imageKey as string | undefined) ?? null
+    const sku = data.sku || existing.sku
 
     await prisma.product.update({
       where: { id: data.id },
       data: {
         name: data.name,
-        sku: data.sku,
+        sku,
+        ...(data.category ? { category: data.category } : {}),
+        ...(data.productType ? { type: data.productType } : {}),
         metadata: {
           ...prevMeta,
           price: parseMoney(data.price),

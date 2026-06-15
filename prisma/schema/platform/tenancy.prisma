@@ -74,6 +74,7 @@ model Branch {
   cashSessions   CashSession[]
   notifications  Notification[]
   documents      Document[]
+  prescriptions  OpticalPrescription[]
   measurements   OpticalMeasurement[]
   labWorkOrders  LabWorkOrder[]
   serviceEvents  ServiceEvent[]

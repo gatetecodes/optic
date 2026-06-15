@@ -21,6 +21,11 @@ model User {
   notifications       Notification[]          @relation("NotificationActor")
   serviceEvents       ServiceEvent[]          @relation("ServiceActor")
   appointments        Appointment[]           @relation("AppointmentStaff")
+  createdAppointments Appointment[]           @relation("AppointmentCreator")
+  capturedPrescriptions OpticalPrescription[] @relation("PrescriptionCaptureActor")
+  capturedMeasurements OpticalMeasurement[]   @relation("MeasurementCaptureActor")
+  assignedLabWorkOrders LabWorkOrder[]        @relation("LabAssignedTo")
+  createdLabWorkOrders  LabWorkOrder[]        @relation("LabCreatedBy")
 }
 
 model Role {
