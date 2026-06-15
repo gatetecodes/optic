@@ -19,15 +19,19 @@ export function AddNoteModal({
   const queryClient = useQueryClient();
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const handleSave = async () => {
     if (!customerId || !note.trim()) return;
     setSaving(true);
+    setError(null);
     try {
       await addCustomerNote({ data: { customerId, note: note.trim() } });
       await queryClient.invalidateQueries({ queryKey: ["customer", customerId] });
       setNote("");
       onClose();
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "Could not save note.");
     } finally {
       setSaving(false);
     }
@@ -50,6 +54,7 @@ export function AddNoteModal({
             onChange={(event) => setNote(event.target.value)}
           />
         </div>
+        {error ? <p className="px-1 text-xs text-red-600">{error}</p> : null}
         <DialogFooter className="gap-2">
           <Button variant="outline" size="sm" onClick={onClose}>Cancel</Button>
           <Button size="sm" onClick={handleSave} disabled={saving || !note.trim()} style={{ background: "#2d8a9e", color: "white" }}>

@@ -7,7 +7,8 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NumberInput } from "@/components/ui/number-input";
-import { createPurchaseOrder, type ReorderSuggestionRow } from "#/platform/inventory/server/procurement";
+import { createPurchaseOrder } from "#/platform/inventory/server/procurement";
+import type { ReorderSuggestionRow } from "#/platform/inventory/server/procurement";
 
 export function CreatePurchaseOrderModal({
   open,
@@ -36,6 +37,14 @@ export function CreatePurchaseOrderModal({
   if (!item) return null;
 
   const handleSave = async () => {
+    const parsedQuantityOrdered = Number(quantityOrdered);
+    const parsedUnitCost = Number(unitCost);
+
+    if (Number.isNaN(parsedQuantityOrdered) || Number.isNaN(parsedUnitCost)) {
+      setError("Enter valid numbers for quantity and unit cost.");
+      return;
+    }
+
     setSaving(true);
     setError(null);
     try {
@@ -43,8 +52,8 @@ export function CreatePurchaseOrderModal({
         data: {
           productId: item.productId,
           supplierName,
-          quantityOrdered: Number(quantityOrdered),
-          unitCost: Number(unitCost),
+          quantityOrdered: parsedQuantityOrdered,
+          unitCost: parsedUnitCost,
         },
       });
       await Promise.all([

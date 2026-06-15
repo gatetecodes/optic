@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ImagePlus, Loader2, Save } from "lucide-react";
 
@@ -25,6 +25,20 @@ function coerceProductType(raw: string): ProductType {
   return "STOCK";
 }
 
+function getDefaultFormValues() {
+  return {
+    name: "",
+    sku: "",
+    brand: "",
+    category: "Frames",
+    productType: "STOCK" as ProductType,
+    price: "",
+    cost: "",
+    qty: "",
+    reorder: "",
+  };
+}
+
 export function EditProductModal({
   open,
   onClose,
@@ -38,17 +52,26 @@ export function EditProductModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
-  const [form, setForm] = useState({
-    name: item?.name ?? "",
-    sku: item?.sku ?? "",
-    brand: item?.brand ?? "",
-    category: item?.category ?? "Frames",
-    productType: coerceProductType(item?.productType ?? "STOCK"),
-    price: item?.price == null ? "" : String(item.price),
-    cost: item?.cost == null ? "" : String(item.cost),
-    qty: String(item?.qty ?? ""),
-    reorder: String(item?.reorder ?? ""),
-  });
+  const [form, setForm] = useState(getDefaultFormValues);
+
+  useEffect(() => {
+    if (!item) {
+      setForm(getDefaultFormValues());
+      return;
+    }
+
+    setForm({
+      name: item.name,
+      sku: item.sku,
+      brand: item.brand,
+      category: item.category,
+      productType: coerceProductType(item.productType),
+      price: item.price == null ? "" : String(item.price),
+      cost: item.cost == null ? "" : String(item.cost),
+      qty: String(item.qty),
+      reorder: String(item.reorder),
+    });
+  }, [item]);
 
   const onPickImage = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];

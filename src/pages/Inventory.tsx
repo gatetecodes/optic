@@ -55,10 +55,8 @@ import {
 } from '@/features/inventory/mappers'
 import type { InventoryItemView } from '@/features/inventory/types'
 import { cn } from '@/lib/utils'
-import {
-  listProcurementSnapshot,
-  type ReorderSuggestionRow,
-} from '#/platform/inventory/server/procurement'
+import { listProcurementSnapshot } from '#/platform/inventory/server/procurement'
+import type { ReorderSuggestionRow } from '#/platform/inventory/server/procurement'
 import { listTransfers } from '#/platform/inventory/server/inventory-ops'
 import { listInventory } from '#/platform/inventory/server/list-inventory'
 
@@ -105,9 +103,9 @@ export default function Inventory() {
   const reorderItems = procurementData?.reorderSuggestions ?? []
   const stockMovements = procurementData?.stockMovements ?? []
   const purchaseOrders = procurementData?.purchaseOrders ?? []
-  const catalogSorting: SortingState = query.sortBy
-    ? [{ id: query.sortBy, desc: query.sortDirection === 'desc' }]
-    : []
+  const catalogSorting: SortingState = [
+    { id: query.sortBy, desc: query.sortDirection === 'desc' },
+  ]
   const catalogColumns = createInventoryCatalogColumns({
     onEdit: setEditProduct,
     onAdjust: setAdjustStockItem,
@@ -343,13 +341,13 @@ export default function Inventory() {
                   search: (previous) => ({
                     ...previous,
                     page: 1,
-                    sortBy: (next?.id as
+                    sortBy: (next.id as
                       | 'lastEditedAt'
                       | 'name'
                       | 'price'
                       | 'quantity'
                       | undefined) ?? 'lastEditedAt',
-                    sortDirection: next?.desc ? 'desc' : 'asc',
+                    sortDirection: next.desc ? 'desc' : 'asc',
                   }),
                 })
               }}
@@ -568,7 +566,6 @@ export default function Inventory() {
       <NewTransferModal
         open={transferOpen}
         onClose={() => setTransferOpen(false)}
-        products={items}
       />
     </AppLayout>
   )

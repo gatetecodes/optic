@@ -23,25 +23,28 @@ export const createCustomer = createServerFn({ method: 'POST' })
   .handler(async ({ context, data }) => {
     const scope = await authorizeAction(context, 'customer.manage')
 
-    const code = await nextPatientCode(scope.tenantId)
-    const customer = await prisma.customer.create({
-      data: {
-        tenantId: scope.tenantId,
-        preferredBranchId: scope.branchId,
-        code,
-        firstName: data.firstName,
-        lastName: data.lastName,
-        email: data.email || null,
-        phone: data.phone || null,
-        communicationConsent: true,
-        opticalProfile: {
-          tier: data.tier ?? 'Silver',
-          district: data.district ?? null,
-          nid: data.nid ?? null,
-          dob: data.dob ?? null,
+    const customer = await prisma.$transaction(async (tx) => {
+      const code = await nextPatientCode(tx, scope.tenantId)
+
+      return tx.customer.create({
+        data: {
+          tenantId: scope.tenantId,
+          preferredBranchId: scope.branchId,
+          code,
+          firstName: data.firstName,
+          lastName: data.lastName,
+          email: data.email || null,
+          phone: data.phone || null,
+          communicationConsent: true,
+          opticalProfile: {
+            tier: data.tier ?? 'Silver',
+            district: data.district ?? null,
+            nid: data.nid ?? null,
+            dob: data.dob ?? null,
+          },
         },
-      },
-      select: { id: true, code: true },
+        select: { id: true, code: true },
+      })
     })
 
     return customer
